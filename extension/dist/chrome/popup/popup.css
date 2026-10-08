@@ -1,0 +1,98 @@
+body {
+  width: 360px;
+  margin: 0;
+  font: 13px/1.5 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif;
+  color: #1c2333;
+  background: #f5f7fb;
+}
+header {
+  display: flex; align-items: center; justify-content: space-between;
+  padding: 9px 12px; background: #fff; border-bottom: 1px solid #e3e8f0;
+}
+.brand { display: flex; align-items: center; gap: 6px; }
+.brand img { display: block; }
+.ver-tag { font-size: 12px; font-weight: 400; color: #9aa4bb; margin-left: 2px; white-space: nowrap; }
+.status { font-size: 11.5px; color: #2f6bed; background: #eaf1ff; border-radius: 999px; padding: 2px 9px; }
+.status.bad { color: #d94848; background: #fdeaea; }
+.status.off { color: #6b7590; background: #eef0f5; }
+
+.view { padding: 10px 12px 4px; min-height: 200px; max-height: 460px; overflow: auto; }
+
+input[type="password"], input[type="text"], input[type="search"], textarea, select {
+  width: 100%; box-sizing: border-box; padding: 8px 10px; margin: 4px 0 8px;
+  border: 1px solid #dfe5ef; border-radius: 8px; font: inherit; background: #fff; color: #1c2333;
+}
+input:focus, textarea:focus { outline: none; border-color: #2f6bed; box-shadow: 0 0 0 3px rgba(47,107,237,.13); }
+label { color: #6b7590; font-size: 12px; }
+
+button.btn {
+  width: 100%; padding: 9px; border: 0; border-radius: 8px;
+  background: #2f6bed; color: #fff; font: inherit; font-weight: 600; cursor: pointer;
+}
+button.btn:disabled { opacity: .6; }
+button.ghost {
+  width: 100%; padding: 8px; border: 1px solid #dfe5ef; border-radius: 8px;
+  background: #fff; color: #1c2333; font: inherit; cursor: pointer; margin-top: 6px;
+}
+.hint { color: #6b7590; font-size: 12px; margin: 6px 0; }
+.err { color: #d94848; font-size: 12px; margin: 6px 0; min-height: 16px; }
+.center { text-align: center; padding: 26px 6px; }
+
+.searchrow { display: flex; gap: 6px; margin-bottom: 8px; }
+.searchrow input { margin: 0; flex: 1; }
+
+.item {
+  background: #fff; border: 1px solid #e7ebf3; border-radius: 9px;
+  padding: 8px 10px; margin-bottom: 6px; cursor: pointer;
+}
+.item:hover { border-color: #b9cbf5; background: #f7faff; }
+.item .t { font-weight: 600; }
+.item .u { color: #6b7590; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.item .acts { display: none; gap: 6px; margin-top: 7px; }
+.item.open .acts { display: flex; }
+.item .acts button {
+  flex: 1; padding: 5px 4px; font-size: 12px; border: 1px solid #dfe5ef;
+  border-radius: 6px; background: #fff; cursor: pointer; color: #1c2333;
+}
+.item .acts button:hover { background: #f2f6ff; }
+.item .acts button.danger { color: #d94848; }
+
+.meta { color: #6b7590; font-size: 11.5px; padding: 4px 2px 0; }
+.badge { display: inline-block; font-size: 10.5px; color: #2f6bed; background: #eaf1ff; border-radius: 4px; padding: 0 5px; margin-left: 5px; }
+.star { color: #e8a520; margin-right: 3px; }
+
+/* 编辑器 */
+.ed-title { margin: 2px 0 8px; font-size: 14px; }
+.ed-passrow { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
+.ed-passrow input { margin: 0; }
+.ed-mini {
+  padding: 7px 9px; font-size: 12px; border: 1px solid #dfe5ef; white-space: nowrap;
+  border-radius: 7px; background: #fff; color: #1c2333; cursor: pointer;
+}
+.ed-mini:hover { background: #f2f6ff; }
+.ed-crow { display: flex; gap: 6px; margin-bottom: 6px; }
+.ed-crow input { margin: 0; }
+.ed-fav { display: flex; align-items: center; gap: 6px; margin: 8px 0 4px; color: #1c2333; font-size: 12.5px; }
+.ed-fav input { width: auto; margin: 0; }
+.ed-actions { display: flex; gap: 8px; margin-top: 8px; }
+.ed-actions .btn { width: auto; flex: 1; margin-top: 0; }
+
+/* 修改历史 */
+.hist-card { background: #fff; border: 1px solid #e7ebf3; border-radius: 9px; padding: 8px 10px; margin-bottom: 6px; }
+.hist-head { font-size: 11.5px; color: #6b7590; margin-bottom: 3px; }
+.hist-sum { font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.hist-btns { display: flex; gap: 6px; margin-top: 6px; }
+.hist-detail {
+  margin: 6px 0 0; padding: 7px 8px; background: #f7f9fd; border-radius: 7px;
+  font: 12px/1.5 ui-monospace, Menlo, Consolas, monospace; white-space: pre-wrap; word-break: break-all;
+}
+
+footer {
+  display: flex; gap: 6px; padding: 8px 12px 10px;
+  border-top: 1px solid #e3e8f0; background: #fff;
+}
+footer .mini {
+  flex: 1; padding: 6px 4px; font-size: 12px; border: 1px solid #e3e8f0;
+  border-radius: 7px; background: #fbfcfe; cursor: pointer; color: #1c2333;
+}
+footer .mini:hover { background: #f1f5ff; }

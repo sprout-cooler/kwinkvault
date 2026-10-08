@@ -1,0 +1,4 @@
+#!/bin/bash
+# install_init - 安装前执行，无需额外逻辑。
+# 目录创建放在 install_callback（此时 TRIM_PKGVAR 才可用）。
+exit 0

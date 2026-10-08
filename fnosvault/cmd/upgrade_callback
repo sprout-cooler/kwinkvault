@@ -1,0 +1,8 @@
+#!/bin/bash
+# 升级完成后执行。当前版本无结构迁移；如未来 vault.json 结构变化，在这里按 TRIM_OLD_APPVER 分支迁移。
+# 幂等：重复执行不报错。
+
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+mkdir -p "${TRIM_PKGVAR}/data"
+echo "$(date '+%Y-%m-%d %H:%M:%S') - upgraded to ${TRIM_APPVER:-unknown} (from ${TRIM_OLD_APPVER:-unknown})" >> "$LOG_FILE" 2>/dev/null || true
+exit 0

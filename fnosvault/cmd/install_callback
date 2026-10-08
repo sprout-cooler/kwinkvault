@@ -1,0 +1,21 @@
+#!/bin/bash
+# 安装文件应用之后执行：初始化运行数据目录。
+# 幂等：重复执行不报错。
+
+VAR_DIR="${TRIM_PKGVAR}"
+DATA_DIR="${VAR_DIR}/data"
+BACKUP_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"
+
+mkdir -p "$VAR_DIR" "$DATA_DIR"
+
+# data-share 目录由系统创建并授权，这里只做防御性补建（不覆盖已有内容）
+if [ -n "$BACKUP_DIR" ] && [ "$BACKUP_DIR" != "/" ]; then
+  mkdir -p "$BACKUP_DIR" 2>/dev/null || true
+fi
+
+# 日志文件过大时截断，避免占满 var 分区
+if [ -f "$VAR_DIR/app.log" ] && [ "$(wc -c < "$VAR_DIR/app.log" 2>/dev/null || echo 0)" -gt 10485760 ]; then
+  tail -n 2000 "$VAR_DIR/app.log" > "$VAR_DIR/app.log.tmp" 2>/dev/null && mv "$VAR_DIR/app.log.tmp" "$VAR_DIR/app.log"
+fi
+
+exit 0

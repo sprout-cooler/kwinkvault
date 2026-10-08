@@ -1,0 +1,76 @@
+#!/bin/bash
+# cmd/main —— fnOS Vault 常驻服务启停脚本
+# 退出码：start/stop 0=成功 1=失败；status 0=运行中 3=未运行
+
+LOG_FILE="${TRIM_PKGVAR}/app.log"
+PID_FILE="${TRIM_PKGVAR}/app.pid"
+
+# nodejs_v22 是 manifest.install_dep_apps 声明的依赖应用，路径固定
+export PATH=/var/apps/nodejs_v22/target/bin:$PATH
+
+APP_DIR="${TRIM_APPDEST}/server"
+VAULT_DATA_DIR="${TRIM_PKGVAR}/data"
+BACKUP_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"     # config/resource 声明的 fnosvault/backups
+GATEWAY_PREFIX="/app/fnosvault"
+SOCKET_PATH="${TRIM_APPDEST}/app.sock"
+# 浏览器插件直连端口：manifest.service_port 声明后，fnOS 经 TRIM_SERVICE_PORT 注入实际端口。
+# 该入口不经统一网关（网关强制 NAS 网页登录态，插件没有该会话），仅靠应用层 Bearer 令牌鉴权。
+DEVICE_PORT="${TRIM_SERVICE_PORT}"
+DEVICE_HOST="0.0.0.0"
+
+mkdir -p "${TRIM_PKGVAR}" "${VAULT_DATA_DIR}"
+
+log_msg() { echo "$(date '+%Y-%m-%d %H:%M:%S') - $1" >> "$LOG_FILE"; }
+check_process() { kill -0 "$1" 2>/dev/null; }
+
+status_app() {
+  if [ -f "$PID_FILE" ]; then
+    local pid
+    pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+    if [ -n "$pid" ] && check_process "$pid"; then return 0; fi
+    rm -f "$PID_FILE"
+  fi
+  return 1
+}
+
+start_app() {
+  if status_app; then return 0; fi
+  log_msg "Starting fnos-vault..."
+  [ -d "$APP_DIR" ] || { echo "Missing app dir: $APP_DIR" > "$TRIM_TEMP_LOGFILE"; exit 1; }
+  command -v node >/dev/null 2>&1 || { echo "Node.js runtime not found (install_dep_apps=nodejs_v22)" > "$TRIM_TEMP_LOGFILE"; exit 1; }
+  cd "$APP_DIR" || exit 1
+  rm -f "$SOCKET_PATH"                        # 清掉残留 socket，否则 listen 失败
+  VAULT_DATA_DIR="$VAULT_DATA_DIR" \
+  BACKUP_DIR="$BACKUP_DIR" \
+  GATEWAY_PREFIX="$GATEWAY_PREFIX" \
+  SOCKET_PATH="$SOCKET_PATH" \
+  DEVICE_PORT="$DEVICE_PORT" \
+  DEVICE_HOST="$DEVICE_HOST" \
+    node server.js >> "$LOG_FILE" 2>&1 &
+  echo "$!" > "$PID_FILE"
+  log_msg "Started fnos-vault (pid $(cat "$PID_FILE"))"
+}
+
+stop_app() {
+  log_msg "Stopping fnos-vault..."
+  [ ! -f "$PID_FILE" ] && return 0
+  local pid
+  pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
+  if [ -z "$pid" ] || ! check_process "$pid"; then rm -f "$PID_FILE"; return 0; fi
+
+  kill -TERM "$pid" 2>> "$LOG_FILE" || true
+  local count=0
+  while check_process "$pid" && [ "$count" -lt 10 ]; do sleep 1; count=$((count + 1)); done
+  if check_process "$pid"; then kill -KILL "$pid" 2>> "$LOG_FILE" || true; fi
+
+  rm -f "$PID_FILE"
+  rm -f "$SOCKET_PATH"
+  log_msg "Stopped fnos-vault"
+}
+
+case "$1" in
+  start) start_app ;;
+  stop) stop_app ;;
+  status) if status_app; then exit 0; fi; exit 3 ;;
+  *) echo "Unknown command: $1" > "$TRIM_TEMP_LOGFILE"; exit 1 ;;
+esac

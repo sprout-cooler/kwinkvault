@@ -1,0 +1,221 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="referrer" content="no-referrer" />
+  <title>密码保险库 · fnOS Vault</title>
+  <!--
+    ⚠️ 这一行不能删：它决定下方所有相对路径（favicon.png / styles.css / lib/*.js / app.js）的解析基准。
+
+    飞牛应用中心按 app/ui/config 的 url 打开入口，值是 `/app/fnosvault`（按官方文档不带尾斜杠）。
+    此时若没有 <base>，浏览器会以文档所在目录 `/` 为基准，把 `styles.css` 解析成 `/styles.css`：
+    该请求由飞牛主站接收（不会转发到本应用的 socket），返回 404 ——
+    结果是 HTML 能显示，但样式、脚本、图标全部加载失败，页面退化成「裸 HTML + 破图」。
+
+    服务端 lib/http-utils.js 的 serveStatic 会按真实 GATEWAY_PREFIX 重写本行，
+    这里写的是默认值，直接双击打开本文件也不会跑偏。
+  -->
+  <base href="/app/fnosvault/" />
+  <link rel="icon" href="favicon.png" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="favicon.png" alt="" width="24" height="24" />
+      <span>fnOS Vault</span>
+      <span class="app-ver" id="app-ver"></span>
+      <small>端到端加密密码管理器</small>
+    </div>
+    <div class="top-actions">
+      <span id="sync-status" class="pill" title="同步状态">–</span>
+      <button id="btn-settings" class="btn ghost sm" hidden>设置</button>
+      <button id="btn-lock" class="btn ghost sm" hidden>锁定</button>
+    </div>
+  </header>
+
+  <main id="main">
+    <!-- 未在飞牛登录态 / 服务异常 -->
+    <section id="view-noauth" class="card narrow center" hidden>
+      <h1>无法连接保险库</h1>
+      <p class="muted" id="noauth-msg">请从飞牛 fnOS 桌面打开本应用（需要登录态）。</p>
+      <button id="btn-retry" class="btn">重试</button>
+    </section>
+
+    <!-- 创建保险库 -->
+    <section id="view-setup" class="card narrow" hidden>
+      <h1>创建你的密码保险库</h1>
+      <p class="muted">
+        主密码<b>只在本机派生密钥，永不上传</b>；NAS 上只保存密文。
+        创建成功后会生成一枚<b>恢复码</b>，它是忘记主密码时唯一的退路 —— 只会显示这一次，请离线保存。
+      </p>
+      <label>主密码
+        <input type="password" id="su-pw" autocomplete="new-password" spellcheck="false" />
+      </label>
+      <div id="su-strength" class="strength"></div>
+      <label>再次输入主密码
+        <input type="password" id="su-pw2" autocomplete="new-password" spellcheck="false" />
+      </label>
+      <label>密钥派生强度（越高越抗暴力破解，解锁越慢）
+        <select id="su-iter">
+          <option value="310000">标准 · 310,000 次（推荐）</option>
+          <option value="600000">高 · 600,000 次</option>
+          <option value="1000000">极高 · 1,000,000 次</option>
+        </select>
+      </label>
+      <label class="check"><input type="checkbox" id="su-ack" /> 我已了解主密码丢失无法找回，并已妥善记忆</label>
+      <button id="su-create" class="btn primary block">创建保险库</button>
+      <div id="su-err" class="err"></div>
+    </section>
+
+    <!-- 解锁 -->
+    <section id="view-unlock" class="card narrow" hidden>
+      <h1>解锁保险库</h1>
+      <p class="muted" id="un-hint"></p>
+      <label>主密码
+        <input type="password" id="un-pw" autocomplete="current-password" spellcheck="false" />
+      </label>
+      <button id="un-go" class="btn primary block">解锁</button>
+      <div class="row" style="justify-content:center;margin-top:10px">
+        <button id="un-recover" class="btn ghost sm">忘记主密码？用恢复码重置</button>
+      </div>
+      <div id="un-err" class="err"></div>
+    </section>
+
+    <!-- 用恢复码重置主密码 -->
+    <section id="view-recover" class="card narrow" hidden>
+      <h1>用恢复码重置主密码</h1>
+      <p class="muted">
+        恢复码是创建保险库时生成的随机串，同样只在本机参与运算，NAS 上没有它的明文。
+        验证通过后会要求你设置新主密码，并<b>换发一枚新恢复码</b>（旧的立即作废）。
+      </p>
+      <label>恢复码
+        <input id="rc-code" placeholder="XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX-XXXX" spellcheck="false" autocomplete="off" />
+      </label>
+      <label>新主密码
+        <input type="password" id="rc-pw" autocomplete="new-password" spellcheck="false" />
+      </label>
+      <label>确认新主密码
+        <input type="password" id="rc-pw2" autocomplete="new-password" spellcheck="false" />
+      </label>
+      <button id="rc-go" class="btn primary block">验证并设置新主密码</button>
+      <div class="row" style="justify-content:center;margin-top:10px">
+        <button id="rc-cancel" class="btn ghost sm">← 返回解锁</button>
+      </div>
+      <div id="rc-err" class="err"></div>
+    </section>
+
+    <!-- 保险库 -->
+    <section id="view-vault" hidden>
+      <div class="vault-layout">
+        <aside class="sidebar">
+          <div class="search-row">
+            <input id="q" type="search" placeholder="搜索标题 / 用户名 / 网址…" autocomplete="off" />
+            <button id="btn-new" class="btn primary sm">＋ 新建</button>
+          </div>
+          <div id="list" class="list"></div>
+          <div class="list-foot" id="list-foot"></div>
+        </aside>
+        <section class="detail" id="detail">
+          <div class="empty-hint">从左侧选择一条记录，或点击「＋ 新建」</div>
+        </section>
+      </div>
+    </section>
+
+    <!-- 设置 -->
+    <section id="view-settings" class="card wide" hidden>
+      <div class="settings-head">
+        <h1>设置</h1>
+        <button id="btn-back" class="btn ghost sm">← 返回保险库</button>
+      </div>
+
+      <h2>浏览器插件配对</h2>
+      <p class="muted">生成一次性配对码，在浏览器插件的「设置」页粘贴即可接入本保险库。配对码 10 分钟内有效、只能用一次。推荐直接复制「配对串」，插件会自动填好地址。</p>
+      <div class="row">
+        <input id="pair-name" placeholder="设备名称（可选，如：办公电脑 Chrome）" />
+        <button id="pair-create" class="btn primary">生成配对码</button>
+      </div>
+      <div id="pair-result" class="pair-box" hidden>
+        <div class="muted small">插件直连地址（新版插件用「复制配对串」即可自动填入；手动配对时 NAS 地址填它、应用路径留空）</div>
+        <div class="code small mono" id="pair-base">–</div>
+        <div class="muted small">一次性配对码</div>
+        <div class="code" id="pair-code"></div>
+        <div class="row wrap">
+          <button id="pair-copy-string" class="btn primary">复制配对串（推荐）</button>
+          <button id="pair-copy" class="btn sm">仅复制配对码</button>
+          <span class="muted" id="pair-hint"></span>
+        </div>
+      </div>
+      <div id="device-list" class="device-list"></div>
+
+      <h2>安全</h2>
+      <h3 class="sub-h">恢复码</h3>
+      <div class="row wrap">
+        <span id="rcy-state" class="pill">–</span>
+        <button id="rcy-new" class="btn">重新生成恢复码</button>
+      </div>
+      <p class="muted">
+        恢复码是忘记主密码时<b>唯一</b>的退路：服务端只保存用它包裹的密文，明文不上传。
+        生成后请离线保存（打印或存进另一个密码库）—— <b>它只显示这一次</b>，重新生成会让旧的立即作废。
+      </p>
+
+      <h3 class="sub-h">修改主密码</h3>
+      <div class="row wrap">
+        <label>新主密码<input type="password" id="rp-pw" autocomplete="new-password" /></label>
+        <label>确认新主密码<input type="password" id="rp-pw2" autocomplete="new-password" /></label>
+        <button id="rp-go" class="btn">修改主密码</button>
+      </div>
+      <p class="muted">只重新包裹密钥，所有条目无需重加密，秒级完成。修改后其他设备需用新主密码重新解锁。</p>
+      <div id="rp-msg" class="msg"></div>
+
+      <details class="danger-zone">
+        <summary>危险操作 · 摧毁保险库</summary>
+        <p class="muted">删除服务端保存的全部密文与同步记录。<b>浏览器插件与已下载的备份不受影响。</b></p>
+        <div class="row">
+          <input id="ds-confirm" placeholder='输入 DESTROY 确认' />
+          <button id="ds-go" class="btn danger">摧毁</button>
+        </div>
+      </details>
+
+      <h2>备份与迁移</h2>
+      <p class="muted">
+        服务端每天自动把<b>密文快照</b>写入共享目录 <code>fnosvault/backups</code>（保留 7 天）。
+        以下手动导出不依赖自动备份。
+      </p>
+      <div class="row wrap">
+        <button id="bk-cipher" class="btn">导出密文备份（JSON）</button>
+        <button id="bk-plain" class="btn">导出明文 CSV</button>
+        <label class="file-label">导入密文备份<input type="file" id="bk-import" accept="application/json,.json" /></label>
+      </div>
+
+      <details class="sub">
+        <summary>从其他密码管理器迁移</summary>
+        <p class="muted">
+          支持 <b>Bitwarden 导出 CSV</b> 与 <b>Chrome / Edge 密码导出 CSV</b>。
+          导入前会先预览识别出的条数，确认后才写入；密码字段含逗号、引号、换行都能正确解析。
+        </p>
+        <div class="row wrap">
+          <label class="file-label">选择 CSV 文件<input type="file" id="mi-file" accept=".csv,text/csv" /></label>
+          <select id="mi-export-fmt" title="导出格式">
+            <option value="fnosvault">导出为：fnOS Vault CSV</option>
+            <option value="bitwarden">导出为：Bitwarden CSV</option>
+            <option value="chrome">导出为：Chrome CSV</option>
+          </select>
+          <button id="mi-export" class="btn">导出所选格式</button>
+        </div>
+        <div id="mi-msg" class="msg"></div>
+      </details>
+      <div id="bk-msg" class="msg"></div>
+    </section>
+  </main>
+
+  <div id="modal-root" hidden></div>
+  <div id="toast" aria-live="polite"></div>
+
+  <script src="lib/crypto.js"></script>
+  <script src="lib/csv.js"></script>
+  <script src="lib/api.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,298 @@
+/**
+ * fnOS Vault 服务端入口 —— Node.js 零第三方依赖。
+ *
+ * 双监听（关键架构）：
+ *   1) 统一网关入口：Unix Socket `${TRIM_APPDEST}/app.sock`（fnOS 上）或本地 HTTP（开发）。
+ *      飞牛网关强制校验 NAS 网页登录态，并注入 X-Trim-* 头 —— Web UI 走这里。
+ *   2) 设备直连 TCP 端口（TRIM_SERVICE_PORT / DEVICE_PORT）：与 NAS 登录态无关，
+ *      浏览器插件走这里，鉴权只认配对兑换的 Bearer 设备令牌。
+ *      ⚠️ 该端口上的 X-Trim-* 头任何人都能伪造，因此永不采信（见 lib/auth.js）。
+ *
+ * 为什么必须有第 2 个入口：飞牛统一网关对 /app/<name>/* 的每个请求都校验网页登录态，
+ * 浏览器插件没有 fnOS 网页会话（带 Authorization 头的请求会被网关拦成登录页 HTML），
+ * 插件拿到的不是 JSON 而是登录页，配对流程在读取保险库元数据时崩溃。
+ * 飞牛开发者文档明确：与 NAS 登录态无关的独立服务应使用「端口服务」。
+ *
+ * 环境变量：
+ *   SOCKET_PATH       Unix Socket 绝对路径（优先，网关入口）
+ *   PORT              无 Socket 时网关入口的本地 HTTP 端口（默认 8787）
+ *   HOST              网关入口本地监听地址（默认 127.0.0.1）
+ *   DEVICE_PORT       设备直连 TCP 端口（NAS 上由 cmd/main 传 TRIM_SERVICE_PORT；
+ *                     本地开发默认 8790，设为 "0" 关闭）
+ *   DEVICE_HOST       设备直连监听地址（默认 0.0.0.0，局域网必须可达）
+ *   GATEWAY_PREFIX    统一网关公开路径，默认 /app/fnosvault
+ *   VAULT_DATA_DIR    保险库数据目录（TRIM_PKGVAR/data）
+ *   BACKUP_DIR        每日密文快照目录（fnosvault/backups 共享目录）
+ */
+
+"use strict";
+
+const http = require("node:http");
+const fs = require("node:fs");
+const path = require("node:path");
+
+const { serveStatic, sendJson, sendError } = require("./lib/http-utils");
+const { Api, APP_VERSION } = require("./lib/api");
+const { Store } = require("./lib/store");
+const { Pairing } = require("./lib/pairing");
+const { WsHub } = require("./lib/ws");
+const { resolveIdentity } = require("./lib/auth");
+
+/* ---------- 配置 ---------- */
+
+const SOCKET_PATH = process.env.SOCKET_PATH || "";
+const PORT = Number(process.env.PORT) || 8787;
+/**
+ * 本地开发监听地址。
+ *
+ * ⚠️ 为什么需要它：浏览器只在**安全上下文**里提供 `crypto.subtle`，而
+ * `localhost` / `127.0.0.1` 被明确视为可信来源 —— 即使走 HTTP 也有 subtle。
+ * 所以默认回环地址跑测试时「一切正常」，装机（HTTP + 局域网 IP）却会因
+ * `crypto.subtle === undefined` 直接报错。要复现真机环境必须监听局域网地址：
+ *   HOST=0.0.0.0 node server.js
+ */
+const HOST = process.env.HOST || "127.0.0.1";
+
+/*
+ * 设备直连端口：
+ *  - NAS 上：cmd/main 把 TRIM_SERVICE_PORT 透传为 DEVICE_PORT；
+ *  - 本地开发（无 socket）：默认开 8790，方便直连链路测试；DEVICE_PORT=0 关闭。
+ */
+let DEVICE_PORT = process.env.DEVICE_PORT;
+if (DEVICE_PORT === undefined && !SOCKET_PATH) DEVICE_PORT = "8790";
+DEVICE_PORT = DEVICE_PORT && DEVICE_PORT !== "0" ? Number(DEVICE_PORT) : 0;
+const DEVICE_HOST = process.env.DEVICE_HOST || "0.0.0.0";
+
+const VAULT_DATA_DIR = process.env.VAULT_DATA_DIR || path.join(__dirname, "..", "..", "data");
+const BACKUP_DIR = process.env.BACKUP_DIR || "";
+const STATIC_DIR = path.join(__dirname, "public");
+
+/*
+ * 防御：Windows Git Bash / MSYS 会把 GATEWAY_PREFIX=/app/fnosvault 这类值当成 POSIX 路径
+ * 改写成 `C:/.../Git/app/fnosvault`，导致网关前缀剥不掉、所有 API 落到静态页。
+ * fnOS 的 shell 不会这样，但本地开发会踩，这里直接拦掉并回退默认值。
+ */
+// 本地开发 / CI 可以设 VAULT_RATE_LIMIT=0 关掉配对接口限流（否则连跑测试会被 429 挡住）
+const RATE_LIMIT_ENABLED = String(process.env.VAULT_RATE_LIMIT || "") !== "0";
+
+const DEFAULT_PREFIX = "/app/fnosvault";
+let rawPrefix = (process.env.GATEWAY_PREFIX || DEFAULT_PREFIX).replace(/\/+$/, "");
+if (!rawPrefix.startsWith("/")) {
+  console.warn(`[fnos-vault] GATEWAY_PREFIX="${rawPrefix}" 疑似被 shell 改写，已回退为 ${DEFAULT_PREFIX}`);
+  rawPrefix = DEFAULT_PREFIX;
+}
+const GATEWAY_PREFIX = rawPrefix;
+
+if (!SOCKET_PATH) {
+  console.log("[fnos-vault] 本地开发模式：http://localhost:%s%s", PORT, GATEWAY_PREFIX);
+}
+
+/* ---------- 启动 ---------- */
+
+async function main() {
+  fs.mkdirSync(VAULT_DATA_DIR, { recursive: true });
+
+  const store = new Store(VAULT_DATA_DIR, BACKUP_DIR);
+  const pairing = new Pairing(VAULT_DATA_DIR, store, { rateLimitEnabled: RATE_LIMIT_ENABLED });
+  const wsHub = new WsHub();
+  const api = new Api({ store, pairing, wsHub, devicePort: DEVICE_PORT || null });
+
+  await store.loadAll();
+  await pairing.load();
+  const stats = store.vaultStats();
+  console.log(
+    `[fnos-vault] v${APP_VERSION} loaded: ${stats.users.length} vault(s), ${stats.devices} device record(s)`,
+  );
+
+  /**
+   * 网关入口请求处理器：剥网关前缀；提供静态页面与全部 API。
+   * X-Trim-* 头在这个入口里是飞牛网关注入的，可信。
+   */
+  function gatewayHandler(req, res) {
+    let urlPath = req.url || "/";
+
+    // 统一网关会把 /app/fnosvault/xxx 原样转发，这里剥掉前缀
+    if (GATEWAY_PREFIX && urlPath === GATEWAY_PREFIX) urlPath = "/";
+    else if (GATEWAY_PREFIX && urlPath.startsWith(GATEWAY_PREFIX + "/")) urlPath = urlPath.slice(GATEWAY_PREFIX.length);
+
+    // 路由匹配只看 path；query 交给具体 handler 自己解析
+    const qi = urlPath.indexOf("?");
+    const pathname = qi === -1 ? urlPath : urlPath.slice(0, qi);
+    const isApi = pathname === "/api" || pathname.startsWith("/api/");
+
+    if (isApi) {
+      api.handle(req, res, pathname, "gateway").catch((e) => {
+        console.error("[api] unhandled", e);
+        if (!res.headersSent) sendError(res, 500, "INTERNAL", "internal error");
+        else res.end();
+      });
+      return;
+    }
+
+    if (req.method !== "GET" && req.method !== "HEAD") {
+      sendError(res, 405, "METHOD_NOT_ALLOWED");
+      return;
+    }
+    // baseHref 必须跟着真实网关前缀走：入口 URL 不带尾斜杠，不给 <base> 的话
+    // 页面里的相对路径会解析到站点根，全部 404（详见 public/index.html 里的说明）
+    serveStatic(res, STATIC_DIR, pathname, { baseHref: `${GATEWAY_PREFIX}/`, req });
+  }
+
+  /**
+   * 设备直连端口请求处理器：
+   *  - 只暴露 /api/*（不发静态页面，攻击面最小化，插件也不需要 HTML）；
+   *  - 不剥任何前缀（端口上 API 就在根路径 /api/...）；
+   *  - 身份解析强制忽略 X-Trim-*，只认 Bearer 设备令牌 —— 因此 init/rotate/
+   *    destroy/devices/pair-create 等「仅网关」接口在这里天然返回 401/403。
+   */
+  function deviceHandler(req, res) {
+    const urlPath = req.url || "/";
+    const qi = urlPath.indexOf("?");
+    const pathname = qi === -1 ? urlPath : urlPath.slice(0, qi);
+    const isApi = pathname === "/api" || pathname.startsWith("/api/");
+
+    if (!isApi) {
+      api.cors(res);
+      sendJson(res, 404, {
+        error: "NOT_FOUND",
+        message: "设备直连端口仅提供 /api/* 接口，Web 界面请从飞牛 fnOS 桌面打开",
+      });
+      return;
+    }
+    api.handle(req, res, pathname, "device").catch((e) => {
+      console.error("[device-api] unhandled", e);
+      if (!res.headersSent) sendError(res, 500, "INTERNAL", "internal error");
+      else res.end();
+    });
+  }
+
+  // 网关入口服务（socket 或本地 HTTP）
+  const gatewayServer = http.createServer(gatewayHandler);
+
+  // WebSocket：/api/ws（带网关前缀时已被剥掉）；设备直连端口不提供 WS
+  gatewayServer.on("upgrade", (req, socket) => {
+    let urlPath = req.url || "/";
+    if (GATEWAY_PREFIX && urlPath === GATEWAY_PREFIX) urlPath = "/";
+    else if (GATEWAY_PREFIX && urlPath.startsWith(GATEWAY_PREFIX + "/")) urlPath = urlPath.slice(GATEWAY_PREFIX.length);
+    if (urlPath !== "/api/ws") {
+      socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+      return;
+    }
+    wsHub.handleUpgrade(req, socket, resolveIdentity);
+  });
+
+  // 设备直连服务（仅当配置了端口时启动）；任何 WS 升级一律拒绝
+  let deviceServer = null;
+  if (DEVICE_PORT) {
+    deviceServer = http.createServer(deviceHandler);
+    deviceServer.on("upgrade", (req, socket) => {
+      socket.write("HTTP/1.1 404 Not Found\r\nConnection: close\r\n\r\n");
+      socket.destroy();
+    });
+  } else if (SOCKET_PATH) {
+    console.warn("[fnos-vault] ⚠️ 未提供 DEVICE_PORT/TRIM_SERVICE_PORT，设备直连端口未启动，浏览器插件将无法配对");
+  }
+
+  gatewayServer.keepAliveTimeout = 65000;
+  if (deviceServer) deviceServer.keepAliveTimeout = 65000;
+
+  const listeners = [];
+
+  await new Promise((resolve, reject) => {
+    gatewayServer.once("error", reject);
+    if (SOCKET_PATH) {
+      try {
+        fs.rmSync(SOCKET_PATH, { force: true });
+      } catch (e) {
+        /* ignore */
+      }
+      gatewayServer.listen(SOCKET_PATH, () => {
+        try {
+          fs.chmodSync(SOCKET_PATH, 0o660);
+        } catch (e) {
+          /* 权限受限时忽略，网关通常仍可访问 */
+        }
+        console.log(`[fnos-vault] gateway listening on ${SOCKET_PATH} (prefix: ${GATEWAY_PREFIX})`);
+        resolve();
+      });
+    } else {
+      gatewayServer.listen(PORT, HOST, () => {
+        console.log(`[fnos-vault] gateway listening on http://${HOST}:${PORT}${GATEWAY_PREFIX}`);
+        if (HOST !== "127.0.0.1" && HOST !== "localhost") {
+          console.log(
+            "[fnos-vault] ⚠️ 非回环监听：浏览器经局域网 IP 访问时是非安全上下文，" +
+              "crypto.subtle 不存在，将自动启用纯 JS 加密内核（派生较慢，属预期行为）",
+          );
+        }
+        resolve();
+      });
+    }
+  });
+  listeners.push(gatewayServer);
+
+  if (deviceServer) {
+    await new Promise((resolve, reject) => {
+      deviceServer.once("error", reject);
+      deviceServer.listen(DEVICE_PORT, DEVICE_HOST, () => {
+        console.log(
+          `[fnos-vault] device API listening on http://${DEVICE_HOST}:${DEVICE_PORT}/api ` +
+            `(仅 Bearer 设备令牌，不校验 NAS 网页登录态)`,
+        );
+        resolve();
+      });
+    });
+    listeners.push(deviceServer);
+  }
+
+  const shutdown = async (signal) => {
+    console.log(`[fnos-vault] ${signal} received, shutting down...`);
+    try {
+      wsHub.stop();
+    } catch (e) {
+      /* ignore */
+    }
+    try {
+      await store.flushAll();
+    } catch (e) {
+      console.error("[fnos-vault] flush failed", e);
+    }
+    await Promise.all(
+      listeners.map(
+        (srv) =>
+          new Promise((resolve) => {
+            try {
+              srv.close(resolve);
+            } catch (e) {
+              resolve();
+            }
+          }),
+      ),
+    );
+    if (SOCKET_PATH) {
+      try {
+        fs.rmSync(SOCKET_PATH, { force: true });
+      } catch (e) {
+        /* ignore */
+      }
+    }
+    process.exit(0);
+    // 兜底：3 秒后强制退出，避免卡住应用中心的停止流程
+    setTimeout(() => process.exit(0), 3000).unref();
+  };
+
+  process.on("SIGTERM", () => shutdown("SIGTERM"));
+  process.on("SIGINT", () => shutdown("SIGINT"));
+  process.on("uncaughtException", (e) => {
+    console.error("[fnos-vault] uncaughtException", e);
+    shutdown("uncaughtException").catch(() => process.exit(1));
+  });
+  process.on("unhandledRejection", (e) => {
+    console.error("[fnos-vault] unhandledRejection", e);
+  });
+}
+
+main().catch((e) => {
+  console.error("[fnos-vault] failed to start:", e);
+  process.exit(1);
+});

@@ -1,0 +1,4 @@
+#!/bin/bash
+# uninstall_callback - 卸载后执行，无需额外逻辑。
+# 保险库数据（端到端密文）随 var 目录清理；用户如需保留应在卸载前导出。
+exit 0

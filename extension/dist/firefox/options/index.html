@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <title>fnOS Vault 设置</title>
+  <link rel="stylesheet" href="options.css" />
+</head>
+<body>
+  <div class="wrap">
+    <h1><img src="../icons/icon-32.png" alt="" /> fnOS Vault 设置<span class="ver-tag" id="opt-ver"></span></h1>
+
+    <section>
+      <h2>连接 NAS</h2>
+
+      <div class="auth-method">
+        <h3>方式一：用 NAS 账号授权（免配对码）</h3>
+        <p class="hint">浏览器当前已登录飞牛 fnOS 时，点按钮在弹窗里确认即可，无需生成配对码。需要能通过网页访问 NAS（内网地址或 Lucky 外网域名均可）。</p>
+        <label>NAS 网页地址
+          <input id="c-gw" class="mono" placeholder="http://192.168.1.10 或 https://nas.你的域名.com" spellcheck="false" />
+        </label>
+        <div class="row">
+          <button id="c-auth" class="primary">用 NAS 账号授权</button>
+        </div>
+      </div>
+
+      <div class="or-split"><span>或</span></div>
+
+      <div class="auth-method">
+        <h3>方式二：配对码 / 配对串</h3>
+        <label>一键配对串（推荐）或一次性配对码
+          <input id="c-code" class="mono" placeholder="fnosvault://pair?base=…&code=XXXX-XXXX-XXXX" spellcheck="false" />
+        </label>
+        <p class="hint">在 fnOS「密码保险库 → 设置 → 浏览器插件配对」点「复制配对串」，整串粘贴到这里即可，地址会自动填好。也可以只填配对码，再手动补全下方地址。</p>
+        <details>
+          <summary>手动填写地址</summary>
+          <label>NAS 地址（插件直连地址，含端口，如 http://192.168.1.10:39231）
+            <input id="c-origin" placeholder="http://192.168.1.10:39231" spellcheck="false" />
+          </label>
+          <label>应用路径（直连端口留空；走统一网关才填 /app/fnosvault）
+            <input id="c-app" value="" spellcheck="false" placeholder="直连端口请留空" />
+          </label>
+          <label>设备名称
+            <input id="c-name" placeholder="如：办公电脑 Chrome" />
+          </label>
+        </details>
+        <div class="row">
+          <button id="c-connect" class="primary">连接</button>
+          <button id="c-test">测试连接</button>
+          <button id="c-recheck" hidden>重新检查保险库</button>
+          <button id="c-disconnect" class="danger">解除配对</button>
+        </div>
+      </div>
+
+      <div class="msg" id="c-msg"></div>
+      <p class="hint">连接时会申请对 NAS 地址的访问权限（浏览器会弹窗确认）。插件直连端口与 NAS 网页登录无关；配对码 10 分钟内有效、只能使用一次。</p>
+    </section>
+
+    <section>
+      <h2>解锁</h2>
+      <div id="un-box"></div>
+    </section>
+
+    <section>
+      <h2>行为</h2>
+      <label class="check"><input type="checkbox" id="p-fill" /> 在登录页显示自动填充面板</label>
+      <label class="check"><input type="checkbox" id="p-capture" /> 登录成功后询问保存密码</label>
+      <label class="check"><input type="checkbox" id="p-remember" /> 记住保险库密钥（免重复输主密码；关闭后每次需解锁）</label>
+      <label>自动同步间隔
+        <select id="p-interval">
+          <option value="1">1 分钟</option>
+          <option value="5">5 分钟（推荐）</option>
+          <option value="15">15 分钟</option>
+          <option value="30">30 分钟</option>
+          <option value="60">60 分钟</option>
+        </select>
+      </label>
+      <div class="msg" id="p-msg"></div>
+      <p class="hint">同步为双向增量：NAS 是权威副本。本插件写入会先进入本地队列，联网后自动提交。</p>
+    </section>
+
+    <section>
+      <h2>状态</h2>
+      <div id="st-box" class="mono small"></div>
+    </section>
+  </div>
+
+  <script src="../lib/browser-api.js"></script>
+  <script src="../lib/nas-client.js"></script>
+  <script src="../lib/vault-store.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>

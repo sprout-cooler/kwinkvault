@@ -1,0 +1,4 @@
+#!/bin/bash
+# upgrade_init - 升级前执行，无需额外逻辑。
+# 幂等：重复执行不报错。
+exit 0

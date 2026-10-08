@@ -1,0 +1,3 @@
+#!/bin/bash
+# config_init - 配置目录初始化前执行，无需额外逻辑。
+exit 0

@@ -1,0 +1,13 @@
+# 依赖与构建产物
+node_modules/
+
+# 便携工具（fnpack.exe 等，需自行下载放置）
+.tools/
+
+# 本地运行数据
+.devdata/
+.dev-data*/
+*.log
+
+# 构建输出
+*.fpk

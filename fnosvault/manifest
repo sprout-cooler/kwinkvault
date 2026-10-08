@@ -1,0 +1,35 @@
+; fnOS Vault —— 飞牛 fnOS 密码管理器
+; Native 常驻服务（统一网关）形态：服务监听 Unix Socket，由 fnOS 统一网关转发
+appname=fnosvault
+version=1.1.2
+display_name=fnOS Vault 密码管理器
+desc=基于飞牛统一网关的端到端加密密码管理器。NAS 只存密文，主密码永不上传；内置 Web 保险库，配套 Chrome / Edge / Firefox / Safari 通用浏览器插件，支持登录自动填充、凭据捕获与多端增量同步。
+maintainer=fnos-vault
+distributor=fnos-vault
+maintainer_url=https://example.com
+distributor_url=https://example.com
+source=thirdparty
+
+; 纯 Node.js + 静态资源，不含架构相关二进制 -> 可写 all
+platform=all
+
+desktop_uidir=ui
+; 必须与 app/ui/config 里的入口 ID 一致
+desktop_applaunchname=fnosvault.main
+
+; 运行时依赖飞牛应用中心的 Node.js 22
+install_dep_apps=nodejs_v22
+
+; 使用统一网关（国内版）需声明最低系统版本
+os_min_version=1.1.3100
+
+; 常驻服务：应用中心显示启动/停止/运行状态
+ctl_stop=true
+
+; 统一网关走 socket 转发（Web UI）
+micro_app=true
+; 设备直连端口（浏览器插件专用，与 NAS 网页登录态无关；应用层 Bearer 令牌鉴权）。
+; 固定高位冷门端口，fnOS 启动前会检查占用；运行时经 TRIM_SERVICE_PORT 注入服务。
+service_port=39231
+
+changelog=1.1.2 密码库编辑能力完善：① Web 端编辑弹窗与插件弹窗统一支持全部字段——标题、用户名、密码（生成器/显隐）、网址、TOTP（otpauth 链接自动提取）、备注、自定义字段、收藏开关，收藏条目在列表置顶并显示星标；网址缺协议头时自动补 https://。② 修改历史：每次保存前自动把旧版本加密留存到本机（保险库密钥 AES-GCM 加密，最多 10 版），详情页/插件编辑页可查看历史版本并一键恢复（恢复前强制确认，当前版本也会自动留档）；历史不随同步上云，删除条目时一并清除，锁定后无法解密。③ 操作确认与错误处理：关闭编辑器时若有未保存改动会二次确认；保存冲突自动合并失败时弹窗保留输入并提示重试；插件端同步给出明确错误文案。④ 修复 Web 端编辑器内点「生成密码」会冲掉整个编辑表单、导致生成的密码写不回密码框的问题（改为编辑器内子弹层）。1.1.1 界面细节：Web 顶栏标题「fnOS Vault」后以灰色小字显示应用版本号（未登录/锁定状态也显示），副标题相应右移，窄屏自动隐藏副标题避免挤压。静态资源（CSS/JS）缓存策略改为 no-cache + Last-Modified/304 条件请求：资源仍可缓存但每次使用前校验，fpk 升级后新页面立即拿到新样式与新脚本，修复偶发的「新 HTML + 旧 CSS/JS」错配。1.1.0 新增「用 NAS 账号授权」：浏览器插件可在设置页填写 NAS 网页地址，通过浏览器扩展授权窗口（identity.launchWebAuthFlow）直接复用飞牛 NAS 登录态完成授权，无需再生成/粘贴一次性配对码。授权页经统一网关打开，由网关校验 NAS 会话，服务端只信任网关注入的 X-Trim 身份头；用户在授权页确认 NAS 账号、设备名称与授权范围后，服务端签发设备令牌并经 chromiumapp.org/extensions.allizom.org 白名单回调地址返回（state 防 CSRF、令牌只在 URL fragment 传递、回调宿主白名单防开放重定向）；设备端口安全模型不变（仅 Bearer、拒绝伪造网关头）。1.0.4 修复浏览器插件解锁时报「VC is not defined」的问题：插件后台引用了 Web 端内部的加密内核别名（VC），而插件加载的加密内核实际暴露的全局名是 VaultCrypto，导致解锁、密码生成、同步加解密全部失败。现统一使用正确全局名。1.0.3 修复浏览器插件一直卡在「配对中」的严重问题：飞牛统一网关对 /app/* 每个请求都强制校验 NAS 网页登录态，插件携带设备令牌的请求被网关拦截并返回登录页 HTML，插件解析不到保险库元数据（控制台报 Cannot read properties of null (reading 'kdf')），配对中断且一次性配对码被作废。现新增「设备直连端口」（service_port 39231）：插件改为直连该端口，仅接受配对兑换的 Bearer 令牌，不经过网关、不需要 NAS 网页登录态；该端口永不信任可伪造的 X-Trim-* 头，改密/销毁/设备管理等网关专属接口在该端口一律拒绝。Web 端配对面板新增「一键配对串」（含插件直连地址与配对码），粘贴到插件即可完成配对；同时修复非安全上下文（飞牛桌面 HTTP iframe）下「复制配对码」无反应的问题，剪贴板写入改为 Clipboard API + execCommand 多级降级，失败时引导顶层窗口复制；插件配对流程补充空响应/保险库未创建的提示与「重新检查」，不再吞错。1.0.2 修复装机后无法创建保险库的严重问题：飞牛桌面通过 HTTP 打开应用时属于非安全上下文，浏览器不提供 crypto.subtle 与 crypto.randomUUID，导致点击「创建保险库」直接报 Cannot read properties of undefined (reading 'importKey')、点「新建」报 crypto.randomUUID is not a function。现内置纯 JS 加密内核（SHA-256/SHA-1/HMAC/PBKDF2/HKDF/AES-256-GCM）作为无缝兜底，与原生 WebCrypto 逐字节一致（已用 FIPS-197、NIST SP 800-38D、RFC 5869/4231 官方向量交叉验证），两条路径下同一保险库可互相读写；同时修复内联后顶层重名导致的递归崩溃，构建期新增重名拦截。1.0.1 修复安装后页面无法正常显示：网关入口不带尾斜杠导致页面相对路径解析到站点根，样式/脚本/图标全部 404（现由服务端按实际网关前缀注入 <base href> 修正）；修复 lib/api.js 顶层声明与 app.js 撞名引发的 SyntaxError（整页脚本不执行）；修复 #modal-root 的 display 覆盖 [hidden] 后形成透明遮罩、导致界面点不动的问题。同时恢复码改为 Crockford Base32 并按 4 字符分组展示，更耐手抄。1.0.0 首个版本：端到端加密保险库、Web 管理界面、浏览器插件配对、增量同步与自动备份。

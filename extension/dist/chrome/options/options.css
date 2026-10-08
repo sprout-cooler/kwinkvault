@@ -1,0 +1,32 @@
+.wrap { max-width: 720px; margin: 24px auto; padding: 0 18px; font: 14px/1.6 -apple-system, "Segoe UI", "Microsoft YaHei", sans-serif; color: #1c2333; }
+h1 { display: flex; align-items: center; gap: 10px; font-size: 20px; }
+.ver-tag { font-size: 12px; font-weight: 400; color: #9aa4bb; white-space: nowrap; }
+h2 { font-size: 15px; margin: 0 0 10px; padding-top: 16px; border-top: 1px solid #e3e8f0; }
+section { margin-bottom: 18px; }
+label { display: block; color: #6b7590; font-size: 13px; margin: 10px 0 2px; }
+label.check { display: flex; align-items: center; gap: 8px; color: #1c2333; margin: 8px 0; }
+label.check input { width: auto; }
+input, select {
+  width: 100%; box-sizing: border-box; padding: 8px 10px; margin-top: 3px;
+  border: 1px solid #dfe5ef; border-radius: 8px; font: inherit; background: #fff; color: #1c2333;
+}
+label.check input { margin: 0; }
+input:focus, select:focus { outline: none; border-color: #2f6bed; box-shadow: 0 0 0 3px rgba(47,107,237,.13); }
+.mono { font-family: ui-monospace, Consolas, monospace; letter-spacing: 1px; }
+.small { font-size: 12.5px; }
+.row { display: flex; gap: 8px; margin-top: 12px; flex-wrap: wrap; }
+button { padding: 9px 16px; border: 1px solid #dfe5ef; border-radius: 8px; background: #fff; color: #1c2333; font: inherit; cursor: pointer; }
+button.primary { background: #2f6bed; border-color: #2f6bed; color: #fff; font-weight: 600; }
+button.danger { color: #d94848; border-color: #f0c9c9; }
+button:hover { filter: brightness(.98); }
+.msg { font-size: 13px; margin-top: 8px; min-height: 18px; color: #2f9e63; }
+.msg.bad { color: #d94848; }
+.hint { color: #6b7590; font-size: 12.5px; }
+code { background: #f0f3f9; padding: 1px 6px; border-radius: 5px; font-size: 12.5px; }
+.unrow { display: flex; gap: 8px; align-items: center; }
+.unrow input { flex: 1; }
+h3 { font-size: 13.5px; margin: 4px 0 2px; }
+.auth-method { padding: 10px 12px; border: 1px solid #eef1f7; border-radius: 10px; background: #fafbfe; }
+.or-split { display: flex; align-items: center; text-align: center; color: #9aa4bb; font-size: 12px; margin: 12px 0; }
+.or-split::before, .or-split::after { content: ""; flex: 1; height: 1px; background: #e3e8f0; }
+.or-split span { padding: 0 12px; }

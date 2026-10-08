@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>授权设备 · fnOS Vault</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    body { background: #f4f6fa; }
+    .grant-wrap { max-width: 480px; margin: 7vh auto; }
+    .grant-card { background: #fff; border: 1px solid #e6e9f0; border-radius: 14px; padding: 28px; box-shadow: 0 10px 40px rgba(31,41,55,.08); }
+    .grant-title { font-size: 20px; font-weight: 700; margin: 14px 0 6px; }
+    .grant-sub { color: #6b7280; font-size: 14px; line-height: 1.7; margin-bottom: 18px; }
+    .grant-meta { border: 1px solid #eef0f5; border-radius: 10px; background: #fafbfe; padding: 12px 14px; margin-bottom: 16px; }
+    .grant-meta .k { color: #6b7280; font-size: 12.5px; }
+    .grant-meta .v { font-size: 14.5px; margin-bottom: 8px; word-break: break-all; }
+    .grant-meta .v:last-child { margin-bottom: 0; }
+    .scope-list { margin: 0 0 18px; padding-left: 20px; color: #374151; font-size: 13.5px; line-height: 1.9; }
+    .grant-actions { display: flex; gap: 10px; }
+    .grant-actions .btn { flex: 1; justify-content: center; }
+    .grant-err { color: #c0392b; font-size: 13.5px; line-height: 1.7; margin-top: 12px; white-space: pre-wrap; }
+    .grant-spin { width: 28px; height: 28px; border: 3px solid #dbe3f5; border-top-color: #2f6bff; border-radius: 50%; animation: gspin .8s linear infinite; margin: 0 auto; }
+    @keyframes gspin { to { transform: rotate(360deg); } }
+  </style>
+</head>
+<body>
+  <div class="grant-wrap">
+    <div class="grant-card">
+      <div id="loading"><div class="grant-spin"></div><p class="grant-sub" style="text-align:center;margin-top:14px">正在确认 NAS 登录状态…</p></div>
+
+      <div id="panel" hidden>
+        <img src="images/icon_64.png" width="44" height="44" alt="" />
+        <div class="grant-title">fnOS Vault 请求访问授权</div>
+        <p class="grant-sub">浏览器扩展正在请求以你的飞牛 NAS 账号身份接入密码保险库。请确认以下信息后授权。</p>
+
+        <div class="grant-meta">
+          <div class="k">NAS 账号</div>
+          <div class="v" id="m-user">–</div>
+          <div class="k">设备名称</div>
+          <div class="v" id="m-device">–</div>
+          <div class="k">运行平台</div>
+          <div class="v" id="m-platform">–</div>
+        </div>
+
+        <div class="k" style="color:#6b7280;font-size:12.5px">授权范围</div>
+        <ul class="scope-list">
+          <li>读取你的密码保险库<b>密文</b>并在本机解密（主密码不会离开本设备）</li>
+          <li>以该设备身份推送/拉取增量同步数据</li>
+          <li>可随时在「设置 → 设备管理」中吊销本授权</li>
+        </ul>
+
+        <div class="grant-actions">
+          <button id="g-deny" class="btn">拒绝</button>
+          <button id="g-allow" class="btn primary">授权</button>
+        </div>
+        <div id="g-msg" class="grant-err"></div>
+      </div>
+    </div>
+  </div>
+  <script src="grant.js"></script>
+</body>
+</html>
