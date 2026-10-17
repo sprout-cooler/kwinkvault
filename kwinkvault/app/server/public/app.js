@@ -1,5 +1,5 @@
 /**
- * fnOS Vault —— Web 保险库逻辑（无框架，原生 JS）。
+ * KwinkVault —— Web 保险库逻辑（无框架，原生 JS）。
  *
  * 安全基线：
  *  - 主密码只在本机派生密钥，不发往服务端；
@@ -53,7 +53,7 @@ const S = {
   selectedId: null,
   ws: null,
   wsRetry: 0,
-  localSeq: Number(sessionStorage.getItem("fnosvault.localSeq") || 0),
+  localSeq: Number(sessionStorage.getItem("kwinkvault.localSeq") || 0),
   unlocked: false,
   syncing: false,
 };
@@ -110,7 +110,7 @@ async function boot() {
     return;
   }
   if (VC.usingFallback) {
-    console.info("[fnosvault] 当前为非安全上下文（HTTP 且非 localhost），已启用纯 JS 加密内核");
+    console.info("[kwinkvault] 当前为非安全上下文（HTTP 且非 localhost），已启用纯 JS 加密内核");
   }
 
   try {
@@ -139,14 +139,14 @@ async function boot() {
   }
 
   // 15 分钟内刷新页面可用 sessionStorage 里的 vaultKey 免解锁
-  const cached = sessionStorage.getItem("fnosvault.vk");
+  const cached = sessionStorage.getItem("kwinkvault.vk");
   if (cached) {
     try {
       const { vaultKeyCrypto, hashKey } = await VC.restoreFromVaultKeyB64(cached);
       await enterVault(vaultKeyCrypto, hashKey, false);
       return;
     } catch (e) {
-      sessionStorage.removeItem("fnosvault.vk");
+      sessionStorage.removeItem("kwinkvault.vk");
     }
   }
   show("view-unlock");
@@ -278,8 +278,8 @@ function showRecoveryCode(code) {
 
     m.querySelector("#rk-download").addEventListener("click", () => {
       download(
-        `fnosvault-recovery-code-${new Date().toISOString().slice(0, 10)}.txt`,
-        `fnOS Vault 恢复码\n生成时间：${new Date().toISOString()}\n\n${code}\n\n` +
+        `kwinkvault-recovery-code-${new Date().toISOString().slice(0, 10)}.txt`,
+        `KwinkVault 恢复码\n生成时间：${new Date().toISOString()}\n\n${code}\n\n` +
           `· 这是忘记主密码时唯一能重新打开保险库的方式\n` +
           `· 请离线保存（打印 / 存入另一个密码库），不要只留在本机\n` +
           `· 重新生成恢复码会让这一枚立即作废\n`,
@@ -358,7 +358,7 @@ async function enterVault(vaultKeyCrypto, hashKey, cache) {
 
   if (cache) {
     try {
-      sessionStorage.setItem("fnosvault.vk", await VC.exportKeyB64(vaultKeyCrypto));
+      sessionStorage.setItem("kwinkvault.vk", await VC.exportKeyB64(vaultKeyCrypto));
     } catch (e) {
       /* 某些环境禁止导出，忽略 */
     }
@@ -442,12 +442,25 @@ const HIST_LIMIT = 10;
 
 function histStorageKey() {
   const uid = (S.session && (S.session.uid || S.session.username)) || "default";
-  return `fnosvault.hist.${uid}`;
+  return `kwinkvault.hist.${uid}`;
 }
 
 async function loadHist() {
   try {
-    const raw = localStorage.getItem(histStorageKey());
+    let raw = localStorage.getItem(histStorageKey());
+    if (!raw) {
+      // 品牌更名（1.2.0）前历史数据存在旧键名下：读一次并搬到新键（幂等）
+      const legacyKey = histStorageKey().replace(/^kwinkvault\.hist\./, "fnosvault.hist.");
+      raw = legacyKey !== histStorageKey() ? localStorage.getItem(legacyKey) : null;
+      if (raw) {
+        try {
+          localStorage.setItem(histStorageKey(), raw);
+          localStorage.removeItem(legacyKey);
+        } catch (e) {
+          /* 配额不足等情况放弃搬迁，本次仍可读旧键 */
+        }
+      }
+    }
     if (!raw) return { items: {} };
     const sealed = JSON.parse(raw);
     const json = await VC.openString(S.vaultKey, sealed, "fnosvault-hist");
@@ -503,7 +516,7 @@ async function saveItem(id, payload, baseRev) {
   const ct = await VC.sealString(S.vaultKey, JSON.stringify(payload), id);
   const contentHash = await VC.contentHash(S.hashKey, payload);
   S.localSeq += 1;
-  sessionStorage.setItem("fnosvault.localSeq", String(S.localSeq));
+  sessionStorage.setItem("kwinkvault.localSeq", String(S.localSeq));
   const ops = [
     {
       idempotencyKey: `${deviceId()}:${S.localSeq}`,
@@ -630,7 +643,7 @@ function lockNow() {
   S.plain.clear();
   S.items.clear();
   S.selectedId = null;
-  sessionStorage.removeItem("fnosvault.vk");
+  sessionStorage.removeItem("kwinkvault.vk");
   if (S.ws) {
     try {
       S.ws.close();
@@ -651,7 +664,9 @@ function filtered() {
   const arr = [...S.plain.entries()].map(([id, p]) => ({ id, p }));
   const hit = q
     ? arr.filter(({ p }) =>
-        [p.title, p.username, p.url, p.notes].some((x) => String(x || "").toLowerCase().includes(q)),
+        [p.title, p.username, p.url, ...(Array.isArray(p.urls) ? p.urls : []), p.notes].some((x) =>
+          String(x || "").toLowerCase().includes(q),
+        ),
       )
     : arr;
   // 收藏置顶，其余按标题排序
@@ -836,6 +851,8 @@ function renderDetail() {
       <button class="mini" data-act="copy-totp">复制</button></div>` : ""}
     ${p.url ? `<div class="field"><div class="k">网址</div><div class="v plain-text" id="d-url"></div>
       <button class="mini" data-act="open">打开</button></div>` : ""}
+    ${(p.urls || []).map((u, i) => `<div class="field"><div class="k">网址 ${i + 2}</div><div class="v plain-text" id="d-u${i}"></div>
+      <button class="mini" data-act="open-u${i}">打开</button></div>`).join("")}
     ${p.notes ? `<div class="field"><div class="k">备注</div><div class="v plain-text" id="d-notes"></div></div>` : ""}
     ${(p.custom || []).map((c, i) => `<div class="field"><div class="k">${escapeHtml(c.name || "字段")}</div>
       <div class="v plain-text" id="d-c${i}"></div><button class="mini" data-act="copy-c${i}">复制</button></div>`).join("")}
@@ -851,6 +868,10 @@ function renderDetail() {
   $("#d-user").textContent = p.username || "–";
   $("#d-pass").textContent = p.password || "";
   if (p.url) $("#d-url").textContent = p.url;
+  (p.urls || []).forEach((u, i) => {
+    const el = $("#d-u" + i);
+    if (el) el.textContent = u || "";
+  });
   if (p.notes) $("#d-notes").textContent = p.notes;
   (p.custom || []).forEach((c, i) => {
     const el = $("#d-c" + i);
@@ -883,7 +904,10 @@ function renderDetail() {
       if (act === "copy-pass") return copyText(p.password || "", "密码");
       if (act === "copy-totp") return copyText(await VC.totp(p.totp), "动态码");
       if (act.startsWith("copy-c")) return copyText((p.custom || [])[Number(act.slice(6))]?.value || "", "字段");
-      if (act === "open") return window.open(p.url, "_blank", "noopener");
+      if (act === "open" || act.startsWith("open-u")) {
+        const u = act === "open" ? p.url : (p.urls || [])[Number(act.slice(6))];
+        return window.open(u, "_blank", "noopener");
+      }
       if (act === "show") {
         const v = $("#d-pass");
         v.classList.toggle("blurred");
@@ -943,7 +967,7 @@ async function openHistory(id) {
     detail.hidden = true;
     detail.textContent =
       `标题：${p.title || ""}\n用户名：${p.username || ""}\n密码：${p.password || ""}\n` +
-      `网址：${p.url || ""}\nTOTP：${p.totp || ""}\n备注：${p.notes || ""}` +
+      `网址：${[p.url, ...(Array.isArray(p.urls) ? p.urls : [])].filter(Boolean).join("\n     ")}\nTOTP：${p.totp || ""}\n备注：${p.notes || ""}` +
       (p.custom && p.custom.length ? "\n" + p.custom.map((c) => `${c.name || "字段"}：${c.value || ""}`).join("\n") : "");
     row.appendChild(detail);
 
@@ -1012,7 +1036,7 @@ function closeModal() {
 document.addEventListener("keydown", (e) => e.key === "Escape" && closeModal());
 
 function openEditor(id, payload, isNew) {
-  const p = payload || { title: "", username: "", password: "", url: "", notes: "", totp: "", custom: [] };
+  const p = payload || { title: "", username: "", password: "", url: "", urls: [], notes: "", totp: "", custom: [] };
   const m = openModal(`
     <h3>${isNew ? "新建记录" : "编辑记录"}</h3>
     <label>标题<input id="e-title" value="${escapeHtml(p.title || "")}" /></label>
@@ -1025,6 +1049,9 @@ function openEditor(id, payload, isNew) {
       </div>
     </label>
     <label>网址<input id="e-url" value="${escapeHtml(p.url || "")}" placeholder="https://example.com" /></label>
+    <div id="e-urls"></div>
+    <button class="btn sm" id="e-addurl" type="button">＋ 添加网址</button>
+    <div class="hint">同一账密适用于多个站点时可添加多个网址，浏览器插件的填充与保存提示会按这些网址匹配。</div>
     <label>动态口令密钥（TOTP）
       <div class="row" style="margin:4px 0 0">
         <input id="e-totp" value="${escapeHtml(p.totp || "")}" placeholder="JBSWY3DPEHPK3PXP 或粘贴 otpauth:// 链接" style="flex:1" autocomplete="off" />
@@ -1070,6 +1097,33 @@ function openEditor(id, payload, isNew) {
   m.querySelector("#e-addf").addEventListener("click", () => {
     custom.push({ name: "", value: "" });
     renderCustom();
+  });
+  // 附加网址（1.1.5）：与主网址一起构成该条目的全部可匹配站点，随密文同步
+  const extraUrls = [...(Array.isArray(p.urls) ? p.urls : [])];
+  const renderUrls = () => {
+    const box = m.querySelector("#e-urls");
+    box.innerHTML = extraUrls
+      .map(
+        (u, i) => `<div class="row"><label style="flex:1">网址 ${i + 2}<input data-eu="${i}" value="${escapeHtml(u || "")}" placeholder="https://example.com" /></label>
+        <button class="mini" data-eux="${i}">移除</button></div>`,
+      )
+      .join("");
+    box.querySelectorAll("[data-eu]").forEach((el) =>
+      el.addEventListener("input", () => (extraUrls[Number(el.dataset.eu)] = el.value)),
+    );
+    box.querySelectorAll("[data-eux]").forEach((el) =>
+      el.addEventListener("click", () => {
+        extraUrls.splice(Number(el.dataset.eux), 1);
+        renderUrls();
+      }),
+    );
+  };
+  renderUrls();
+  m.querySelector("#e-addurl").addEventListener("click", () => {
+    extraUrls.push("");
+    renderUrls();
+    const inputs = m.querySelectorAll("#e-urls [data-eu]");
+    if (inputs.length) inputs[inputs.length - 1].focus();
   });
   m.querySelector("#e-cancel").addEventListener("click", closeModal);
   // 脏改动跟踪（生成器写回密码也算改动）；保存成功后复位
@@ -1171,15 +1225,19 @@ function openEditor(id, payload, isNew) {
     gen();
   });
   m.querySelector("#e-save").addEventListener("click", async () => {
-    let url = m.querySelector("#e-url").value.trim();
-    // 与插件编辑器一致：有内容但没协议头时补 https://，避免 example.com 匹配不到站点
-    if (url && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = "https://" + url;
+    // 收集主网址 + 附加网址（1.1.5）：逐个规范化（补协议头）、去空、去重；
+    // 第一个作为主网址 url，其余进 urls 数组，旧版本客户端会自动忽略 urls
+    const allUrls = [m.querySelector("#e-url").value.trim(), ...extraUrls.map((u) => String(u || "").trim())]
+      .filter(Boolean)
+      .map((u) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? u : "https://" + u))
+      .filter((u, i, arr) => arr.indexOf(u) === i);
     const next = {
       v: 1,
       title: m.querySelector("#e-title").value.trim() || "未命名",
       username: m.querySelector("#e-user").value,
       password: m.querySelector("#e-pass").value,
-      url,
+      url: allUrls[0] || "",
+      urls: allUrls.slice(1),
       notes: m.querySelector("#e-notes").value,
       totp: m.querySelector("#e-totp").value.replace(/[\s-]/g, "").toUpperCase(),
       custom: custom.filter((c) => c.name || c.value),
@@ -1206,9 +1264,148 @@ function openEditor(id, payload, isNew) {
   });
 }
 
+/* ───────────── 查重合并（1.1.6） ─────────────
+ *
+ * 「用户名+密码完全相同」的条目归为一组（空用户名/空密码不参与，避免误合并），
+ * 一键把所有网址归拢进保留条目（最早创建的那条）并删除其余成员。
+ * 与浏览器插件端的 MERGE_GROUP 规则保持一致：title/totp/notes 等字段
+ * 为空时取组内第一个非空成员的值，收藏任一即保留，自定义字段按名称去重。
+ */
+
+function findDupGroups() {
+  const groups = new Map();
+  for (const [id, p] of S.plain.entries()) {
+    if (!p || p.deleted) continue;
+    const u = String(p.username || "").trim();
+    const pw = String(p.password || "");
+    if (!u || !pw) continue;
+    const key = u + "\n" + pw;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push({ id, p });
+  }
+  return [...groups.values()].filter((g) => g.length > 1);
+}
+
+function buildMergedPayload(members) {
+  const urls = [];
+  for (const m of members) {
+    for (const u of [m.p.url, ...(Array.isArray(m.p.urls) ? m.p.urls : [])]) {
+      const s = String(u || "").trim();
+      if (s && !urls.includes(s)) urls.push(s);
+    }
+  }
+  const first = members[0].p;
+  const pick = (field) => {
+    for (const m of members) {
+      const v = m.p[field];
+      if (v !== undefined && v !== null && String(v).trim() !== "") return v;
+    }
+    return field === "favorite" ? false : "";
+  };
+  const customMap = new Map();
+  for (const m of members) {
+    for (const c of Array.isArray(m.p.custom) ? m.p.custom : []) {
+      const name = String((c && c.name) || "").trim();
+      if (!name) continue;
+      if (!customMap.has(name)) customMap.set(name, { name, value: String((c && c.value) || "") });
+    }
+  }
+  return {
+    v: 1,
+    title: String(pick("title") || "未命名"),
+    username: String(first.username || ""),
+    password: String(first.password || ""),
+    url: urls[0] || "",
+    urls: urls.slice(1),
+    notes: String(pick("notes") || ""),
+    totp: String(pick("totp") || "").replace(/[\s-]/g, "").toUpperCase(),
+    custom: [...customMap.values()],
+    favorite: members.some((m) => !!m.p.favorite),
+    source: "manual",
+    updatedAtClient: new Date().toISOString(),
+  };
+}
+
+function openMergeModal() {
+  const groups = findDupGroups();
+  const m = openModal(`
+    <h3>重复账密合并</h3>
+    <p class="hint" style="margin:0 0 10px">用户名和密码完全相同的条目归为一组；合并后所有网址并入保留的那条（最早创建的），其余条目删除（其他设备同步后同样删除，内容可在其修改历史中找回）。</p>
+    <div id="merge-list"></div>
+    <div class="modal-actions"><button class="btn" id="mg-close">关闭</button></div>`);
+  m.querySelector("#mg-close").addEventListener("click", closeModal);
+  const box = m.querySelector("#merge-list");
+  if (!groups.length) {
+    box.innerHTML = `<div class="muted" style="padding:10px 2px">✅ 没有发现重复账密（只有用户名和密码都完全相同的条目才会归为一组）。</div>`;
+    return;
+  }
+  for (const g of groups) {
+    const card = document.createElement("div");
+    card.style.cssText = "border:1px solid #e5e7eb;border-radius:10px;padding:10px 12px;margin-bottom:10px";
+    const head = document.createElement("div");
+    head.style.cssText = "font-weight:600;margin-bottom:6px";
+    head.textContent = `${g[0].p.username || "(空用户名)"} · ${g.length} 条重复`;
+    card.appendChild(head);
+    for (const { p } of g) {
+      const line = document.createElement("div");
+      line.className = "muted";
+      line.style.cssText = "font-size:12.5px;line-height:1.8";
+      let host = "";
+      try {
+        host = p.url ? new URL(p.url).hostname : "";
+      } catch (e) {
+        host = "";
+      }
+      line.textContent =
+        `${p.favorite ? "★ " : ""}${p.title || "(无标题)"}${host ? " · " + host : ""}` +
+        `${(p.urls || []).length ? " · +" + p.urls.length + " 附加网址" : ""}${p.totp ? " · TOTP" : ""}`;
+      card.appendChild(line);
+    }
+    const act = document.createElement("div");
+    act.style.cssText = "margin-top:8px";
+    const go = document.createElement("button");
+    go.className = "btn sm";
+    go.textContent = "合并为一条";
+    go.addEventListener("click", async () => {
+      if (
+        !confirm(`将把 ${g.length} 条合并为一条：网址全部并入保留条目，其余 ${g.length - 1} 条删除。确定合并？`)
+      )
+        return;
+      go.disabled = true;
+      go.textContent = "合并中…";
+      try {
+        // 与插件端一致：保留最早创建的条目
+        const sorted = g
+          .slice()
+          .sort(
+            (a, b) =>
+              String(a.p.updatedAtClient || "").localeCompare(String(b.p.updatedAtClient || "")) ||
+              a.id.localeCompare(b.id),
+          );
+        const keepId = sorted[0].id;
+        const keepTitle = sorted[0].p.title || "(无标题)";
+        await saveItem(keepId, buildMergedPayload(sorted));
+        for (const x of sorted.slice(1)) await deleteItem(x.id);
+        toast(`已合并 ${g.length} 条为一条（保留「${keepTitle}」），网址已归拢`);
+        closeModal();
+        renderList();
+        renderDetail();
+      } catch (e) {
+        go.disabled = false;
+        go.textContent = "合并为一条";
+        toast("合并失败：" + e.message, true);
+      }
+    });
+    act.appendChild(go);
+    card.appendChild(act);
+    box.appendChild(card);
+  }
+}
+
 /* ───────────── 设置页 ───────────── */
 
 $("#btn-new").addEventListener("click", () => openEditor(VC.newUuid(), null, true));
+$("#btn-merge").addEventListener("click", openMergeModal);
 $("#q").addEventListener("input", renderList);
 $("#btn-lock").addEventListener("click", lockNow);
 $("#btn-retry").addEventListener("click", () => location.reload());
@@ -1274,7 +1471,7 @@ $("#pair-create").addEventListener("click", async () => {
       const deviceBase = `${location.protocol}//${location.hostname}:${r.devicePort}`;
       baseEl.textContent = deviceBase;
       lastPairString =
-        `fnosvault://pair?base=${encodeURIComponent(deviceBase)}` +
+        `kwinkvault://pair?base=${encodeURIComponent(deviceBase)}` +
         `&code=${encodeURIComponent(r.code)}`;
       btnString.disabled = false;
       btnString.title = "";
@@ -1348,7 +1545,7 @@ $("#rp-go").addEventListener("click", async () => {
   try {
     const wrapped = await VC.rewrapVault(pw, S.vault.kdf, S.vaultKey);
     S.vault = await api("POST", "/vault/rotate", wrapped);
-    sessionStorage.setItem("fnosvault.vk", await VC.exportKeyB64(S.vaultKey));
+    sessionStorage.setItem("kwinkvault.vk", await VC.exportKeyB64(S.vaultKey));
     $("#rp-pw").value = $("#rp-pw2").value = "";
     msg.textContent = "✅ 主密码已更新，本会话保持解锁状态";
     toast("主密码已更新");
@@ -1383,8 +1580,8 @@ function download(name, text, mime) {
 $("#bk-cipher").addEventListener("click", async () => {
   const v = await api("GET", "/vault");
   download(
-    `fnosvault-cipher-${new Date().toISOString().slice(0, 10)}.json`,
-    JSON.stringify({ kind: "fnosvault-cipher-backup", exportedAt: new Date().toISOString(), vault: v }, null, 2),
+    `kwinkvault-cipher-${new Date().toISOString().slice(0, 10)}.json`,
+    JSON.stringify({ kind: "kwinkvault-cipher-backup", exportedAt: new Date().toISOString(), vault: v }, null, 2),
   );
   toast("已导出密文备份（不含明文）");
 });
@@ -1393,9 +1590,11 @@ $("#bk-plain").addEventListener("click", () => {
   if (!confirm("导出包含全部明文密码的 CSV？请确认存放位置安全。")) return;
   const rows = [["title", "username", "password", "url", "totp", "notes"]];
   for (const p of S.plain.values()) {
-    rows.push([p.title, p.username, p.password, p.url, p.totp, p.notes].map((x) => `"${String(x || "").replace(/"/g, '""')}"`));
+    // url 列包含全部网址（主网址在前，附加网址用 "; " 连接），导入回读时取第一个也能用
+    const allUrls = [p.url, ...(Array.isArray(p.urls) ? p.urls : [])].filter(Boolean).join("; ");
+    rows.push([p.title, p.username, p.password, allUrls, p.totp, p.notes].map((x) => `"${String(x || "").replace(/"/g, '""')}"`));
   }
-  download(`fnosvault-plain-${new Date().toISOString().slice(0, 10)}.csv`, "\ufeff" + rows.map((r) => r.join(",")).join("\r\n"), "text/csv");
+  download(`kwinkvault-plain-${new Date().toISOString().slice(0, 10)}.csv`, "\ufeff" + rows.map((r) => r.join(",")).join("\r\n"), "text/csv");
   toast("明文 CSV 已导出，请立即妥善保管", true);
 });
 
@@ -1406,8 +1605,13 @@ $("#bk-import").addEventListener("change", async (ev) => {
   msg.className = "msg";
   try {
     const data = JSON.parse(await file.text());
-    if (data.kind !== "fnosvault-cipher-backup" || !data.vault || !Array.isArray(data.vault.items)) {
-      throw new Error("文件格式不是 fnOS Vault 密文备份");
+    // kind 兼容品牌更名（1.2.0）前导出的旧备份文件（fnosvault-cipher-backup）
+    if (
+      (data.kind !== "kwinkvault-cipher-backup" && data.kind !== "fnosvault-cipher-backup") ||
+      !data.vault ||
+      !Array.isArray(data.vault.items)
+    ) {
+      throw new Error("文件格式不是 KwinkVault 密文备份");
     }
     const ops = [];
     for (const it of data.vault.items) {
@@ -1448,7 +1652,7 @@ async function importPlainItems(items) {
       item: { id, ct, contentHash, deleted: false, origin: deviceId() },
     });
   }
-  sessionStorage.setItem("fnosvault.localSeq", String(S.localSeq));
+  sessionStorage.setItem("kwinkvault.localSeq", String(S.localSeq));
   // 分批推送，避免一次几万条把请求体撑爆
   for (let i = 0; i < ops.length; i += 100) await pushOps(ops.slice(i, i + 100));
   return ops.length;
@@ -1460,7 +1664,7 @@ $("#mi-export").addEventListener("click", () => {
   const text = Csv.exportCsv([...S.plain.values()], fmt);
   const label = Csv.FORMATS[fmt].label;
   // BOM：没有它 Excel 打开中文会是乱码
-  download(`fnosvault-${fmt}-${new Date().toISOString().slice(0, 10)}.csv`, "\ufeff" + text, "text/csv");
+  download(`kwinkvault-${fmt}-${new Date().toISOString().slice(0, 10)}.csv`, "\ufeff" + text, "text/csv");
   toast(`已按「${label}」格式导出`, true);
 });
 

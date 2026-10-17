@@ -1,5 +1,5 @@
 #!/bin/bash
-# cmd/main —— fnOS Vault 常驻服务启停脚本
+# cmd/main —— KwinkVault 常驻服务启停脚本
 # 退出码：start/stop 0=成功 1=失败；status 0=运行中 3=未运行
 
 LOG_FILE="${TRIM_PKGVAR}/app.log"
@@ -10,8 +10,8 @@ export PATH=/var/apps/nodejs_v22/target/bin:$PATH
 
 APP_DIR="${TRIM_APPDEST}/server"
 VAULT_DATA_DIR="${TRIM_PKGVAR}/data"
-BACKUP_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"     # config/resource 声明的 fnosvault/backups
-GATEWAY_PREFIX="/app/fnosvault"
+BACKUP_DIR="${TRIM_DATA_SHARE_PATHS%%:*}"     # config/resource 声明的 kwinkvault/backups
+GATEWAY_PREFIX="/app/kwinkvault"
 SOCKET_PATH="${TRIM_APPDEST}/app.sock"
 # 浏览器插件直连端口：manifest.service_port 声明后，fnOS 经 TRIM_SERVICE_PORT 注入实际端口。
 # 该入口不经统一网关（网关强制 NAS 网页登录态，插件没有该会话），仅靠应用层 Bearer 令牌鉴权。
@@ -35,9 +35,24 @@ status_app() {
 
 start_app() {
   if status_app; then return 0; fi
-  log_msg "Starting fnos-vault..."
+  log_msg "Starting kwink-vault..."
   [ -d "$APP_DIR" ] || { echo "Missing app dir: $APP_DIR" > "$TRIM_TEMP_LOGFILE"; exit 1; }
   command -v node >/dev/null 2>&1 || { echo "Node.js runtime not found (install_dep_apps=nodejs_v22)" > "$TRIM_TEMP_LOGFILE"; exit 1; }
+
+  # ── 品牌迁移（1.2.0：fnosvault → kwinkvault）──
+  # 旧包名应用的数据目录若存在且新目录为空，自动搬迁 vaults/（密文库 + 已配对设备表），
+  # 老用户升级后无需重新建库/配对。搬迁幂等：目标非空时跳过。
+  LEGACY_PKGVAR="${TRIM_PKGVAR//kwinkvault/fnosvault}"
+  if [ -n "$LEGACY_PKGVAR" ] && [ "$LEGACY_PKGVAR" != "$TRIM_PKGVAR" ] && [ -d "${LEGACY_PKGVAR}/data/vaults" ]; then
+    if [ ! -d "${VAULT_DATA_DIR}/vaults" ] || [ -z "$(ls -A "${VAULT_DATA_DIR}/vaults" 2>/dev/null)" ]; then
+      if cp -a "${LEGACY_PKGVAR}/data/vaults" "${VAULT_DATA_DIR}/" 2>>"$LOG_FILE"; then
+        log_msg "Migrated legacy vault data from ${LEGACY_PKGVAR}/data/vaults"
+      else
+        log_msg "WARN: legacy data migration from ${LEGACY_PKGVAR} failed"
+      fi
+    fi
+  fi
+
   cd "$APP_DIR" || exit 1
   rm -f "$SOCKET_PATH"                        # 清掉残留 socket，否则 listen 失败
   VAULT_DATA_DIR="$VAULT_DATA_DIR" \
@@ -48,11 +63,11 @@ start_app() {
   DEVICE_HOST="$DEVICE_HOST" \
     node server.js >> "$LOG_FILE" 2>&1 &
   echo "$!" > "$PID_FILE"
-  log_msg "Started fnos-vault (pid $(cat "$PID_FILE"))"
+  log_msg "Started kwink-vault (pid $(cat "$PID_FILE"))"
 }
 
 stop_app() {
-  log_msg "Stopping fnos-vault..."
+  log_msg "Stopping kwink-vault..."
   [ ! -f "$PID_FILE" ] && return 0
   local pid
   pid="$(head -n 1 "$PID_FILE" | tr -d '[:space:]')"
@@ -65,7 +80,7 @@ stop_app() {
 
   rm -f "$PID_FILE"
   rm -f "$SOCKET_PATH"
-  log_msg "Stopped fnos-vault"
+  log_msg "Stopped kwink-vault"
 }
 
 case "$1" in

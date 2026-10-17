@@ -1,7 +1,7 @@
 #!/bin/bash
 # 卸载前执行。
 # 说明：保险库数据（端到端密文）位于 ${TRIM_PKGVAR}/data，应用中心卸载默认会随 var 目录清理。
-# 用户如需保留，应在卸载前通过 Web 界面「导出保险库」或在 fnosvault/backups 共享目录取走备份快照。
+# 用户如需保留，应在卸载前通过 Web 界面「导出保险库」或在 kwinkvault/backups 共享目录取走备份快照。
 
 LOG_FILE="${TRIM_PKGVAR}/app.log"
 echo "$(date '+%Y-%m-%d %H:%M:%S') - uninstall: vault data lives in TRIM_PKGVAR/data and shared backups" >> "$LOG_FILE" 2>/dev/null || true

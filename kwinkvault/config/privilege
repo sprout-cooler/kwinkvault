@@ -1,0 +1,5 @@
+{
+  "defaults": { "run-as": "package" },
+  "username": "kwinkvault_user",
+  "groupname": "kwinkvault_group"
+}

@@ -91,8 +91,8 @@
 
   // 每个格式：候选列名（小写去空格）→ 本应用字段。命中任一候选即取值。
   const FORMATS = {
-    fnosvault: {
-      label: "fnOS Vault 明文 CSV",
+    kwinkvault: {
+      label: "KwinkVault 明文 CSV",
       columns: ["title", "username", "password", "url", "totp", "notes"],
       map: { title: ["title"], username: ["username"], password: ["password"], url: ["url"], totp: ["totp"], notes: ["notes"] },
       detect: ["title", "username", "password"],
@@ -129,7 +129,7 @@
   /**
    * 按表头识别格式。返回 { key, format, header, colIndex } 或 null。
    * 识别规则：该格式所有 detect 列都出现在表头里，且命中列数最多者胜出
-   * （避免 fnosvault 与 chrome 因列名重叠而误判）。
+   * （避免 kwinkvault 与 chrome 因列名重叠而误判）。
    */
   function detectFormat(headerRow) {
     const header = (headerRow || []).map(norm);
@@ -259,10 +259,10 @@
   /**
    * 把条目数组序列化成指定格式的 CSV 文本。
    * @param {Array} items 明文条目
-   * @param {"fnosvault"|"bitwarden"|"chrome"} fmtKey
+   * @param {"kwinkvault"|"bitwarden"|"chrome"} fmtKey
    */
   function exportCsv(items, fmtKey) {
-    const fmt = FORMATS[fmtKey] || FORMATS.fnosvault;
+    const fmt = FORMATS[fmtKey] || FORMATS.kwinkvault;
     const rows = [fmt.columns];
     for (const it of items || []) {
       const get = (f) => (it && it[f] !== undefined && it[f] !== null ? String(it[f]) : "");

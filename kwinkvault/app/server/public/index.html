@@ -4,11 +4,11 @@
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="referrer" content="no-referrer" />
-  <title>密码保险库 · fnOS Vault</title>
+  <title>密码保险库 · KwinkVault</title>
   <!--
     ⚠️ 这一行不能删：它决定下方所有相对路径（favicon.png / styles.css / lib/*.js / app.js）的解析基准。
 
-    飞牛应用中心按 app/ui/config 的 url 打开入口，值是 `/app/fnosvault`（按官方文档不带尾斜杠）。
+    飞牛应用中心按 app/ui/config 的 url 打开入口，值是 `/app/kwinkvault`（按官方文档不带尾斜杠）。
     此时若没有 <base>，浏览器会以文档所在目录 `/` 为基准，把 `styles.css` 解析成 `/styles.css`：
     该请求由飞牛主站接收（不会转发到本应用的 socket），返回 404 ——
     结果是 HTML 能显示，但样式、脚本、图标全部加载失败，页面退化成「裸 HTML + 破图」。
@@ -16,7 +16,7 @@
     服务端 lib/http-utils.js 的 serveStatic 会按真实 GATEWAY_PREFIX 重写本行，
     这里写的是默认值，直接双击打开本文件也不会跑偏。
   -->
-  <base href="/app/fnosvault/" />
+  <base href="/app/kwinkvault/" />
   <link rel="icon" href="favicon.png" />
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -24,7 +24,7 @@
   <header class="topbar">
     <div class="brand">
       <img src="favicon.png" alt="" width="24" height="24" />
-      <span>fnOS Vault</span>
+      <span>KwinkVault</span>
       <span class="app-ver" id="app-ver"></span>
       <small>端到端加密密码管理器</small>
     </div>
@@ -115,7 +115,10 @@
             <button id="btn-new" class="btn primary sm">＋ 新建</button>
           </div>
           <div id="list" class="list"></div>
-          <div class="list-foot" id="list-foot"></div>
+          <div class="list-foot-row">
+            <span id="list-foot" class="list-foot"></span>
+            <button id="btn-merge" class="btn ghost sm" type="button" title="把用户名和密码完全相同的重复条目合并为一条，网址归拢到一起管理">查重合并</button>
+          </div>
         </aside>
         <section class="detail" id="detail">
           <div class="empty-hint">从左侧选择一条记录，或点击「＋ 新建」</div>
@@ -180,7 +183,7 @@
 
       <h2>备份与迁移</h2>
       <p class="muted">
-        服务端每天自动把<b>密文快照</b>写入共享目录 <code>fnosvault/backups</code>（保留 7 天）。
+        服务端每天自动把<b>密文快照</b>写入共享目录 <code>kwinkvault/backups</code>（保留 7 天）。
         以下手动导出不依赖自动备份。
       </p>
       <div class="row wrap">
@@ -198,7 +201,7 @@
         <div class="row wrap">
           <label class="file-label">选择 CSV 文件<input type="file" id="mi-file" accept=".csv,text/csv" /></label>
           <select id="mi-export-fmt" title="导出格式">
-            <option value="fnosvault">导出为：fnOS Vault CSV</option>
+            <option value="kwinkvault">导出为：KwinkVault CSV</option>
             <option value="bitwarden">导出为：Bitwarden CSV</option>
             <option value="chrome">导出为：Chrome CSV</option>
           </select>

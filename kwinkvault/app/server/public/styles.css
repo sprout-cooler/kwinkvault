@@ -1,4 +1,4 @@
-/* fnOS Vault —— Web 保险库样式（浅色为主，跟随 fnOS 桌面 iframe 场景） */
+/* KwinkVault —— Web 保险库样式（浅色为主，跟随 fnOS 桌面 iframe 场景） */
 
 :root {
   --bg: #f4f6fb;
@@ -207,6 +207,9 @@ code { background: #f0f3f9; padding: 1px 6px; border-radius: 5px; font-size: 12.
 .item .badge { font-size: 11px; color: var(--brand-dark); background: var(--brand-soft); border-radius: 5px; padding: 1px 6px; flex: 0 0 auto; }
 .item .fav-star { color: #e8a520; flex: 0 0 auto; font-size: 14px; line-height: 1; align-self: center; }
 .list-foot { padding: 8px 14px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
+/* 查重合并按钮行（1.1.6）：条目计数与「查重合并」并排 */
+.list-foot-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 14px 8px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
+.list-foot-row .list-foot { padding: 0; border-top: 0; }
 
 /* 修改历史弹窗 */
 .hist-list { max-height: 52vh; overflow-y: auto; margin: 0 -4px; padding: 0 4px; }

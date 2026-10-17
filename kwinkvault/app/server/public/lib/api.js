@@ -1,6 +1,6 @@
 /**
  * Web UI 的 API 客户端。
- * 自动识别运行环境：fnOS 统一网关（/app/fnosvault）或本地开发（根路径）。
+ * 自动识别运行环境：fnOS 统一网关（/app/kwinkvault）或本地开发（根路径）。
  *
  * ⚠️ 整个文件必须包在 IIFE 里，不能改成顶层声明。
  *
@@ -16,7 +16,7 @@
 (function () {
   const API_PREFIX = (() => {
     const seg = window.location.pathname.split("/").filter(Boolean);
-    // 网关形态：/app/fnosvault/...
+    // 网关形态：/app/kwinkvault/...
     if (seg[0] === "app" && seg[1]) return "/" + seg[0] + "/" + seg[1];
     return "";
   })();
@@ -64,10 +64,21 @@
    * getRandomValues 手工拼一个 v4（不要用 Math.random —— 设备 id 会参与配对，应保持不可预测）。
    */
   function deviceId() {
-    let v = localStorage.getItem("fnosvault.deviceId");
+    let v = localStorage.getItem("kwinkvault.deviceId");
+    if (!v) {
+      // 品牌更名（1.2.0）前的旧键：沿用旧设备身份，避免设备列表里多出孤儿条目
+      v = localStorage.getItem("fnosvault.deviceId");
+      if (v) {
+        try {
+          localStorage.setItem("kwinkvault.deviceId", v);
+        } catch (e) {
+          /* ignore */
+        }
+      }
+    }
     if (!v) {
       v = "web-" + _uuidV4().replace(/-/g, "").slice(0, 20);
-      localStorage.setItem("fnosvault.deviceId", v);
+      localStorage.setItem("kwinkvault.deviceId", v);
     }
     return v;
   }

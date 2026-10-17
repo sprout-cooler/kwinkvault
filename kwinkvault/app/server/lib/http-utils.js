@@ -81,7 +81,7 @@ function parseUrl(req) {
 /**
  * 把 HTML 里的 <base href> 校正为实际的网关前缀。
  *
- * 背景：飞牛统一网关的入口是 `/app/fnosvault`（无尾斜杠），浏览器会以 `/` 为基准解析
+ * 背景：飞牛统一网关的入口是 `/app/kwinkvault`（无尾斜杠），浏览器会以 `/` 为基准解析
  * 页面内的相对路径，把 `styles.css` 变成 `/styles.css`。这个请求不会转发到本应用的
  * socket，而是落到飞牛主站 404 —— 于是页面只剩裸 HTML（无样式、无脚本、破图）。
  *
