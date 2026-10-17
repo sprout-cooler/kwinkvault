@@ -166,6 +166,12 @@ node tools/browser-verify.mjs http://192.168.x.x:8899/app/kwinkvault    # 非安
 后者会在无 WebCrypto 的环境下完整跑完「创建 → 恢复码 → 新建条目 → 刷新 → 锁定」，
 并在开头打印当前后端（`WebCrypto` 或 `pure-js`）。
 
+**本地数据落点**：生产环境由 `cmd/main` 注入 `VAULT_DATA_DIR=${TRIM_PKGVAR}/data`
+（= `/var/apps/kwinkvault/var/data`，升级保留）。本地直接 `node server.js` 时没有该
+变量，**数据落项目根 `.devdata/data/`**（已在 `.gitignore`）——绝不落包目录，否则
+测试数据会被 `fnpack` 打进 fpk 装到用户 NAS 上，升级即被覆盖。要指定别的目录：
+`VAULT_DATA_DIR=/your/path node kwinkvault/app/server/server.js`。
+
 ### 本地假网关（强烈建议用）
 
 `tools/fake-gateway.mjs` 复刻飞牛统一网关的行为：**只转发 `gatewayPrefix` 下的请求，其余按主站返回 404 HTML**。
