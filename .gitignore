@@ -9,5 +9,30 @@ node_modules/
 .dev-data*/
 *.log
 
+# 包目录内的运行时数据残留（含配对凭据，绝不能进 Git 或打进 fpk；
+# 用户资产请走 data-share，运行数据请走 TRIM_PKGVAR）
+kwinkvault/data/
+**/data/vaults/
+**/data/pairing.json
+
 # 构建输出
+# fpk / 插件包默认不入库，但 releases/ 下的「版本化发布包」与构建记录必须放行
+# 并提交留档（盘上不覆盖、git 里也留档），详见 tools/build-fpk.js 文件头约定
 *.fpk
+*.zip
+!releases/
+!releases/**/*.fpk
+!releases/**/*.zip
+!releases/build-log.json
+
+# fpk 打包中间产物（只允许出现在 releases/ 下）
+appdir/
+output/
+build/
+dist-archive/
+*.unpacked/
+*.tgz
+
+# Python 缓存
+__pycache__/
+*.pyc

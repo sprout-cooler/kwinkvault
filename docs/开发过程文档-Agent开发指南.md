@@ -137,8 +137,11 @@ npm run build =
   ④ dist 内 npm install --omit=dev   ← 关键：全纯 JS 依赖，产物跨架构
   ⑤ 拷入 baby-growth/app/server/
   ⑥ normalize-encoding.js（UTF-8 无 BOM + LF 规范化）← 防复发固化
-  ⑦ fnpack build → .fpk
+  ⑦ build-fpk.js：自动递增 manifest.version（同步 api.js 的 APP_VERSION）
+     → fnpack build → 产物自检 → 版本化归档到 releases/ → 写 build-log.json
 ```
+
+> **打包产物规则（fnos-app-sync-expert 金标准 A1/A3，强制）**：每次打包自动递增版本号，绝不复用版本号重复出包；本项目版本号需**两处同步**（`manifest.version` + `app/server/lib/api.js` 的 `APP_VERSION`），否则会出现包与后端自报版本串台；所有 `.fpk` 与构建中间产物（`appdir/`、`output/`、解包目录、临时 `*.tgz`）**只能落在本项目 `releases/`**，归档命名 `<appname>_<version>_<platform>_<YYYYMMDD>[_n].fpk` 且只新增不覆盖；每次构建追加 `releases/build-log.json`；版本号与 Git tag 强绑定（`v<版本>` 已存在则拒绝构建）；版本化包必须提交 Git 留档。浏览器插件 zip 同样归档到 `releases/`。打包前先跑 `python3 tools/check_fpk_package.py kwinkvault`。
 
 **核心决策**：凡是有原生二进制的依赖（better-sqlite3、sharp）一律用纯 JS/WASM 替代（sql.js、前端 canvas 生成缩略图），否则 Windows 上 `npm install` 装入的 win-x64 产物在 NAS（linux x86/arm）上必挂。验证手段：`tar -tzf app.tgz | grep .node` 应为 0。
 
@@ -269,7 +272,7 @@ npm run build =
   - 【1.0.3 实战】浏览器插件带 Bearer 走 `/app/<name>/*` 会被网关拦成**登录页 HTML（200）**，`res.json()` 静默失败返回 null，前端再读 `meta.kdf` 直接崩 → 表现为「一直配对中」。解法：manifest 声明 `service_port`（端口服务），服务端双监听——网关 socket 信 X-Trim 头、设备端口只认 Bearer；`resolveIdentity` 必须按入口区分 `trustGatewayHeaders`，设备端口上的 X-Trim 头一律视为伪造；设备端口只暴露 `/api/*`、拒绝 WS、网关专属接口（init/devices/pair-create）在该侧 401/403
   - 【1.0.3 实战】客户端响应解析必须先读 text 再 JSON.parse，2xx 但 body 是 HTML → 抛带操作指引的 `BAD_RESPONSE`，绝不允许把 null 当数据返回
   - 【1.0.3 实战】配对码一次性：兑换成功后**先落 token**，后续拉 vault 失败也不清令牌（否则一次网络/地址错误就白白浪费一枚码）；保险库未创建（configured=false）是正常中间态，给「重新检查保险库」入口而不是报错
-  - 【1.0.3 实战】多入口地址用「一键配对串」`fnosvault://pair?base=<直连origin>&code=xxxx` 打包下发，避免用户手填错网关地址
+  - 【1.0.3 实战】多入口地址用「一键配对串」`kwinkvault://pair?base=<直连origin>&code=xxxx` 打包下发，避免用户手填错网关地址
 - [ ] `install_dep_apps` 声明运行时依赖（如 nodejs_v22）；启动脚本 PATH 注入 `/var/apps/nodejs_v22/target/bin`
 - [ ] 启动命令与实际入口文件必须一致（抄模板最易翻车处）；发新版必须递增 manifest version
 - [ ] NAS 排障第一入口：`cat /var/apps/{appname}/var/app.log`

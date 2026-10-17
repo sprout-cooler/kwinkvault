@@ -1,0 +1,65 @@
+[
+  {
+    "ts": "2026-10-15T21:33:00.000Z",
+    "appname": "fnosvault",
+    "version": "1.1.2",
+    "platform": "all",
+    "fpk": "fnosvault_1.1.2_all_20261015.fpk",
+    "commit": null,
+    "note": "历史包补录：原为 dist-archive/fnosvault-1.1.2.fpk（未入库），迁移到 releases/ 并按 <appname>_<version>_<platform>_<YYYYMMDD> 规范命名"
+  },
+  {
+    "ts": "2026-10-15T21:59:00.000Z",
+    "appname": "fnosvault",
+    "version": "1.1.3",
+    "platform": "all",
+    "fpk": "fnosvault_1.1.3_all_20261015.fpk",
+    "commit": null,
+    "note": "历史包补录（原 dist-archive/fnosvault-1.1.3.fpk）"
+  },
+  {
+    "ts": "2026-10-15T22:20:00.000Z",
+    "appname": "fnosvault",
+    "version": "1.1.4",
+    "platform": "all",
+    "fpk": "fnosvault_1.1.4_all_20261015.fpk",
+    "commit": null,
+    "note": "历史包补录（原 dist-archive/fnosvault-1.1.4.fpk）"
+  },
+  {
+    "ts": "2026-10-15T23:05:00.000Z",
+    "appname": "fnosvault",
+    "version": "1.1.5",
+    "platform": "all",
+    "fpk": "fnosvault_1.1.5_all_20261015.fpk",
+    "commit": null,
+    "note": "历史包补录（原 dist-archive/fnosvault-1.1.5.fpk）"
+  },
+  {
+    "ts": "2026-10-16T00:35:00.000Z",
+    "appname": "fnosvault",
+    "version": "1.1.6",
+    "platform": "all",
+    "fpk": "fnosvault_1.1.6_all_20261016.fpk",
+    "commit": null,
+    "note": "历史包补录（原 dist-archive/fnosvault-1.1.6.fpk）"
+  },
+  {
+    "ts": "2026-10-16T19:00:00.000Z",
+    "appname": "fnosvault",
+    "version": "1.1.7",
+    "platform": "all",
+    "fpk": "fnosvault_1.1.7_all_20261016.fpk",
+    "commit": null,
+    "note": "历史包补录（原 dist-archive/fnosvault-1.1.7.fpk）"
+  },
+  {
+    "ts": "2026-10-16T19:02:00.000Z",
+    "appname": "kwinkvault",
+    "version": "1.2.0",
+    "platform": "all",
+    "fpk": "kwinkvault_1.2.0_all_20261016.fpk",
+    "commit": null,
+    "note": "历史包补录：应用更名为 kwinkvault（appname 由 fnosvault 改为 kwinkvault），原为项目根目录下的 kwinkvault.fpk（未入库）"
+  }
+]

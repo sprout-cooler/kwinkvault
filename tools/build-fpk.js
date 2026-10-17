@@ -10,11 +10,23 @@
  *   3. 修正在 Windows 上编辑产生的 CRLF（否则 fnOS 上 shell 脚本 bad interpreter）
  *   4. 补可执行权限（Windows 不保留 git 的 mode 位）
  *   5. 校验包结构、JSON 合法性、JS 语法
- *   6. 调 fnpack build；没装 fnpack 时给出明确指引而不是静默失败
+ *   6. 自动递增版本号（manifest + 后端 APP_VERSION 两处同步递增）
+ *   7. 调 fnpack build；产物版本化归档到 releases/（只新增不覆盖）
+ *      没装 fnpack 时给出明确指引而不是静默失败
+ *
+ * 产物规则（fnos-app-sync-expert 金标准 A1/A3）：
+ *   - 每次打包自动递增版本号，绝不复用同一版本号重复出包
+ *   - 版本号与 Git tag 强绑定：v<新版本> 已存在则拒绝构建
+ *   - 产物只落 releases/，命名 <appname>_<version>_<platform>_<YYYYMMDD>[_n].fpk
+ *   - 每次构建追加 releases/build-log.json
+ *   - releases/ 必须提交 Git 留档（.gitignore 已放行）
  *
  * 用法：
- *   node tools/build-fpk.js            # 同步 + 校验 + 打包
- *   node tools/build-fpk.js --check    # 只同步 + 校验，不调 fnpack
+ *   node tools/build-fpk.js                      # 同步 + 校验 + 递增版本 + 打包
+ *   node tools/build-fpk.js --check              # 只同步 + 校验，不调 fnpack
+ *   node tools/build-fpk.js --bump minor         # minor 递增（默认 patch）
+ *   node tools/build-fpk.js --set-version 1.3.0  # 显式指定版本
+ *   node tools/build-fpk.js --no-bump            # 沿用当前版本（不推荐，仅排障用）
  */
 
 "use strict";
@@ -25,13 +37,147 @@ const vm = require("node:vm");
 const { execFileSync, spawnSync } = require("node:child_process");
 
 const ROOT = path.join(__dirname, "..");
-const PKG_DIR = path.join(ROOT, "fnosvault");
+const PKG_DIR = path.join(ROOT, "kwinkvault");
 const SHARED_DIR = path.join(ROOT, "shared");
 const SHARED_CRYPTO = path.join(SHARED_DIR, "vault-crypto.js");
 const PUBLIC_CRYPTO = path.join(PKG_DIR, "app", "server", "public", "lib", "crypto.js");
 const { buildCryptoBundle, syncCryptoBundle } = require("./lib/state-sync");
 
 const onlyCheck = process.argv.includes("--check");
+const noBump = process.argv.includes("--no-bump");
+
+/** 解析 --bump major|minor|patch 与 --set-version X.Y.Z */
+function parseVersionArgs() {
+  const argv = process.argv;
+  const bumpIdx = argv.indexOf("--bump");
+  const bump = bumpIdx >= 0 && argv[bumpIdx + 1] ? argv[bumpIdx + 1] : "patch";
+  const setIdx = argv.indexOf("--set-version");
+  const setVersion = setIdx >= 0 && argv[setIdx + 1] ? argv[setIdx + 1] : null;
+  return { bump, setVersion };
+}
+
+/** x.y.z → { major, minor, patch } */
+function parseSemver(v) {
+  const m = String(v).trim().match(/^(\d+)\.(\d+)\.(\d+)$/);
+  if (!m) throw new Error(`版本号格式非法（需 x.y.z）：${v}`);
+  return { major: +m[1], minor: +m[2], patch: +m[3] };
+}
+
+/** 计算下一个版本号 */
+function nextVersion(cur, bump) {
+  const p = parseSemver(cur);
+  if (bump === "major") return `${p.major + 1}.0.0`;
+  if (bump === "minor") return `${p.major}.${p.minor + 1}.0`;
+  return `${p.major}.${p.minor}.${p.patch + 1}`;
+}
+
+/** 写回 manifest 的 version 字段（保留原有行序与注释） */
+function writeManifestVersion(newVersion) {
+  const p = path.join(PKG_DIR, "manifest");
+  const text = fs.readFileSync(p, "utf8");
+  const out = text.replace(/^(\s*version\s*=\s*).+$/m, `$1${newVersion}`);
+  if (out === text) throw new Error("manifest 里没找到 version 行，拒绝盲写");
+  fs.writeFileSync(p, out, "utf8");
+}
+
+/**
+ * 同步递增后端 APP_VERSION —— 本项目 manifest / lib/api.js / 插件 manifest
+ * 三处都带版本号，且校验步骤要求 manifest 与 APP_VERSION 一致（插件可独立演进）。
+ * 只改 manifest 会造成「包是 1.2.1、后端自报 1.2.0」的版本串台，排障时互相打架。
+ */
+function syncServerAppVersion(newVersion) {
+  const apiFile = path.join(PKG_DIR, "app", "server", "lib", "api.js");
+  if (!fs.existsSync(apiFile)) return false;
+  const text = fs.readFileSync(apiFile, "utf8");
+  const out = text.replace(/(const\s+APP_VERSION\s*=\s*")[^"]+(")/, `$1${newVersion}$2`);
+  if (out === text) {
+    info("lib/api.js 里没找到 APP_VERSION 定义，请人工确认版本一致性");
+    return false;
+  }
+  fs.writeFileSync(apiFile, out, "utf8");
+  return true;
+}
+
+/** Git tag 碰撞检查：v<version> 已存在 = 该版本发过，拒绝复用 */
+function gitTagExists(tag) {
+  try {
+    return execFileSync("git", ["tag", "--list", tag], {
+      cwd: ROOT,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim() !== "";
+  } catch {
+    return false; // 非 git 仓库 / 没装 git → 不阻断
+  }
+}
+
+/**
+ * 版本化归档：把 fnpack 产出的包「移动」到 releases/，命名带版本+平台+日期。
+ * 只新增不覆盖（极端同日同版本碰撞追加 _n）；用移动而非复制，避免项目根留残骸。
+ */
+function archiveToReleases(fpkPath) {
+  const releasesDir = path.join(ROOT, "releases");
+  fs.mkdirSync(releasesDir, { recursive: true });
+
+  const mf = readManifest();
+  const appname = mf.appname || "kwinkvault";
+  const version = mf.version || "0.0.0";
+  const platform = (mf.platform || "all").replace(/[^a-z0-9]/gi, "");
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+
+  let dst = path.join(releasesDir, `${appname}_${version}_${platform}_${date}.fpk`);
+  let n = 1;
+  while (fs.existsSync(dst)) {
+    dst = path.join(releasesDir, `${appname}_${version}_${platform}_${date}_${n++}.fpk`);
+  }
+
+  // 移动优先（同一文件系统零拷贝）；跨设备时复制后删源，保证不留残骸
+  try {
+    fs.renameSync(fpkPath, dst);
+  } catch {
+    fs.copyFileSync(fpkPath, dst);
+    fs.rmSync(fpkPath, { force: true });
+  }
+  return dst;
+}
+
+/** 追加构建记录：时间 / 版本 / 平台 / 文件名 / commit / 备注 */
+function appendBuildLog(fpkFile, note) {
+  const releasesDir = path.join(ROOT, "releases");
+  const logPath = path.join(releasesDir, "build-log.json");
+  let list = [];
+  if (fs.existsSync(logPath)) {
+    try {
+      list = JSON.parse(fs.readFileSync(logPath, "utf8"));
+      if (!Array.isArray(list)) list = [];
+    } catch {
+      list = [];
+    }
+  }
+  const mf = readManifest();
+  let commit = null;
+  try {
+    commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: ROOT,
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim() || null;
+  } catch {
+    commit = null;
+  }
+  list.push({
+    ts: new Date().toISOString(),
+    appname: mf.appname || "kwinkvault",
+    version: mf.version || "0.0.0",
+    platform: mf.platform || "all",
+    fpk: path.basename(fpkFile),
+    commit,
+    note: note || "",
+  });
+  fs.writeFileSync(logPath, JSON.stringify(list, null, 2) + "\n", "utf8");
+  return logPath;
+}
+
 
 let failed = 0;
 function ok(msg) {
@@ -64,8 +210,8 @@ try {
   console.error("无法读取 manifest：" + e.message);
   process.exit(1);
 }
-const APPNAME = manifest.appname || "fnosvault";
-const VERSION = manifest.version || "0.0.0";
+const APPNAME = manifest.appname || "kwinkvault";
+let VERSION = manifest.version || "0.0.0";
 console.log(`\n▶ 构建 ${APPNAME} v${VERSION}${onlyCheck ? "（仅检查）" : ""}\n`);
 
 /* ───────────── 2. 同步共享加密模块 ───────────── */
@@ -262,8 +408,8 @@ if (fs.existsSync(mainScript)) {
   } else {
     const entryRel = entryMatch[1].replace(/^\.\//, "");
     /*
-     * TRIM_APPDEST 在包里对应 fnosvault/app/ 这一层，
-     * 所以脚本里的 ${TRIM_APPDEST}/server 实际落在 fnosvault/app/server。
+     * TRIM_APPDEST 在包里对应 kwinkvault/app/ 这一层，
+     * 所以脚本里的 ${TRIM_APPDEST}/server 实际落在 kwinkvault/app/server。
      * 少算这一层就会误报"入口不存在"（实际是检查逻辑自己错了）。
      */
     const appDir = /APP_DIR\s*=\s*"\$\{?TRIM_APPDEST\}?\/([^"]+)"/.exec(mainText);
@@ -329,7 +475,47 @@ let junkFound = 0;
 })(PKG_DIR);
 if (!junkFound) ok("没有开发残留文件");
 
-/* ───────────── 8. 调 fnpack ───────────── */
+/* ───────────── 8. 递增版本号（fnpack 之前） ───────────── */
+
+console.log("\n▶ 版本号");
+let plannedVersion = VERSION;
+if (onlyCheck || noBump) {
+  info(
+    onlyCheck
+      ? "--check 模式，保持当前版本不变"
+      : "--no-bump 模式，沿用当前版本（仅排障用，正式发版请去掉该参数）",
+  );
+} else {
+  const { bump, setVersion } = parseVersionArgs();
+  try {
+    const target = setVersion || nextVersion(VERSION, bump);
+    const tag = `v${target}`;
+
+    // 版本号与 Git tag 强绑定：tag 已存在 = 该版本发过，拒绝复用
+    // 必须在写 manifest 之前检查，这样失败构建不消耗版本号
+    if (gitTagExists(tag)) {
+      bad(`Git tag ${tag} 已存在 —— 该版本已发布，禁止复用版本号重复出包`);
+      console.error("   请用 --bump minor/major 递增，或用 --set-version 指定新版本号。");
+      process.exit(1);
+    }
+
+    plannedVersion = target;
+    writeManifestVersion(target);
+    const synced = syncServerAppVersion(target);
+    ok(`版本已递增：${VERSION} → ${target}（${setVersion ? "--set-version" : `--bump ${bump}`}）`);
+    ok(
+      synced
+        ? `后端 APP_VERSION 已同步为 ${target}（避免包与后端自报版本串台）`
+        : `⚠️ 未找到 lib/api.js 的 APP_VERSION，请人工确认与 manifest 一致`,
+    );
+    VERSION = target;
+  } catch (e) {
+    bad(`版本递增失败：${e.message}`);
+    process.exit(1);
+  }
+}
+
+/* ───────────── 9. 调 fnpack ───────────── */
 
 /**
  * fnpack 是官方 CLI，需单独下载。它不必全局安装——便携 exe 放在项目内即可。
@@ -371,8 +557,13 @@ if (onlyCheck) {
     );
   } else {
     ok(`找到 fnpack（${found.from}）：${found.cmd}`);
+    // 清掉本次要重新生成的临时产物（不是历史包——历史包都在 releases/，这里不碰）
     const prev = path.join(ROOT, `${APPNAME}.fpk`);
     if (fs.existsSync(prev)) fs.rmSync(prev);
+    for (const d of ["appdir", "output"]) {
+      const p = path.join(PKG_DIR, d);
+      if (fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true });
+    }
     try {
       execFileSync(found.cmd, ["build", "--directory", PKG_DIR], {
         stdio: "inherit",
@@ -385,6 +576,7 @@ if (onlyCheck) {
         const kb = (fs.statSync(out).size / 1024).toFixed(1);
         ok(`已生成 ${APPNAME}.fpk（${kb} KB）`);
         // 产物自检：结构（tar.gz 顶层条目）+ 内容（包内前端资源在网关下能否正确加载）
+        // 自检必须在归档之前做：包一旦移动到 releases/，路径就变了
         try {
           const info2 = verifyFpk(out);
           ok(`fpk 结构自检通过（顶层 ${info2.entries} 项 / cmd ${info2.cmdScripts} 个 / 包内 ${info2.inner} 项）`);
@@ -394,6 +586,27 @@ if (onlyCheck) {
           );
         } catch (e) {
           bad("fpk 自检失败", e.message);
+        }
+
+        // 版本化归档到 releases/（移动，不在项目根留残骸；只新增不覆盖）
+        try {
+          const dst = archiveToReleases(out);
+          ok(`已归档到 releases/：${path.basename(dst)}`);
+          appendBuildLog(dst, `--bump`);
+          ok("已写入 releases/build-log.json");
+          console.log(
+            [
+              "",
+              "  🗄️  请把版本化产物与构建记录提交留档：",
+              "    git add releases/",
+              `    git commit -m "v${VERSION}: <本次改动>"`,
+              `    git tag -a v${VERSION} -m "release v${VERSION}"`,
+              "    git push origin main --tags && git push mirror main --tags",
+              "",
+            ].join("\n"),
+          );
+        } catch (e) {
+          bad("归档到 releases/ 失败", e.message);
         }
       }
     } catch (e) {
