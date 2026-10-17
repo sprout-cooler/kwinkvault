@@ -6,8 +6,8 @@ display_name=KwinkVault 密码管理器
 desc=基于飞牛统一网关的端到端加密密码管理器。NAS 只存密文，主密码永不上传；内置 Web 保险库，配套 Chrome / Edge / Firefox / Safari 通用浏览器插件，支持登录自动填充、凭据捕获与多端增量同步。
 maintainer=kwink-vault
 distributor=kwink-vault
-maintainer_url=https://example.com
-distributor_url=https://example.com
+maintainer_url=https://blog.kwink.cn
+distributor_url=https://blog.kwink.cn
 source=thirdparty
 
 ; 纯 Node.js + 静态资源，不含架构相关二进制 -> 可写 all
