@@ -43,6 +43,19 @@ kwink-vault/
 
 ---
 
+## 关于与仓库地址
+
+| 项目 | 用途 | 地址 |
+|---|---|---|
+| 官网 | 项目对外主页 | <https://blog.kwink.cn> |
+| Gitee 仓库 | 主远端（`gitee`） | <https://gitee.com/cool_fashion_palace_2514978304/kwinkvault> |
+| GitCode 仓库 | 镜像远端（`gitcode`） | <https://gitcode.com/qq_38832318/kwinkvault> |
+
+> `manifest` 的 `maintainer_url` / `distributor_url` 与插件 `homepage_url` 统一填官网地址；
+> 仓库地址只在本节维护。应用中心上架审核会实际抓取这些地址，留占位符或填不存在的页面一律被拒。
+
+---
+
 ## 一、加密模型
 
 | 层 | 算法 | 说明 |
