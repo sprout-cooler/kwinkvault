@@ -61,5 +61,41 @@
     "fpk": "kwinkvault_1.2.0_all_20261016.fpk",
     "commit": null,
     "note": "历史包补录：应用更名为 kwinkvault（appname 由 fnosvault 改为 kwinkvault），原为项目根目录下的 kwinkvault.fpk（未入库）"
+  },
+  {
+    "ts": "2026-10-19T05:34:12.904Z",
+    "appname": "kwinkvault",
+    "version": "1.2.1",
+    "platform": "all",
+    "fpk": "kwinkvault_1.2.1_all_20261019.fpk",
+    "commit": "b5ddb10",
+    "note": "--bump"
+  },
+  {
+    "ts": "2026-10-19T06:24:31.164Z",
+    "appname": "kwinkvault",
+    "version": "1.2.2",
+    "platform": "all",
+    "fpk": "kwinkvault_1.2.2_all_20261019.fpk",
+    "commit": "b5ddb10",
+    "note": "--bump"
+  },
+  {
+    "ts": "2026-10-24T15:41:29.240Z",
+    "appname": "kwinkvault",
+    "version": "1.2.3",
+    "platform": "all",
+    "fpk": "kwinkvault_1.2.3_all_20261024.fpk",
+    "commit": "4bc948a",
+    "note": "--bump"
+  },
+  {
+    "ts": "2026-11-08T12:29:30.243Z",
+    "appname": "kwinkvault",
+    "version": "1.2.4",
+    "platform": "all",
+    "fpk": "kwinkvault_1.2.4_all_20261108.fpk",
+    "commit": "d17288f",
+    "note": "--bump"
   }
 ]

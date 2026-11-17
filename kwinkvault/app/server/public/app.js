@@ -69,6 +69,9 @@ function show(id) {
   $("#btn-settings").hidden = id !== "view-vault";
   $("#btn-lock").hidden = !S.unlocked;
   $("#btn-settings").textContent = id === "view-settings" ? "← 返回保险库" : "设置";
+  // 独立部署（Docker）：管理会话可主动退出；fnOS 形态由统一网关管登录态，不显示
+  const logoutBtn = $("#btn-logout");
+  if (logoutBtn) logoutBtn.hidden = !(S.session && S.session.standalone) || id === "view-noauth";
 }
 
 function toast(msg, bad) {
@@ -1721,6 +1724,19 @@ $("#mi-file").addEventListener("change", async (ev) => {
     ev.target.value = "";
   }
 });
+
+/* ───────────── 独立部署：退出管理会话 ───────────── */
+const logoutBtn = $("#btn-logout");
+if (logoutBtn) {
+  logoutBtn.addEventListener("click", async () => {
+    try {
+      await api("POST", "/standalone/logout", {});
+    } catch (e) {
+      /* 即使服务端已重启、会话本就失效，也照常回登录页 */
+    }
+    location.href = new URL("login.html", document.baseURI).href;
+  });
+}
 
 /* ───────────── 启动 ───────────── */
 

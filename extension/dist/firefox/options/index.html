@@ -2,12 +2,12 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <title>fnOS Vault 设置</title>
+  <title>KwinkVault 设置</title>
   <link rel="stylesheet" href="options.css" />
 </head>
 <body>
   <div class="wrap">
-    <h1><img src="../icons/icon-32.png" alt="" /> fnOS Vault 设置<span class="ver-tag" id="opt-ver"></span></h1>
+    <h1><img src="../icons/icon-32.png" alt="" /> KwinkVault 设置<span class="ver-tag" id="opt-ver"></span></h1>
 
     <section>
       <h2>连接 NAS</h2>
@@ -28,7 +28,7 @@
       <div class="auth-method">
         <h3>方式二：配对码 / 配对串</h3>
         <label>一键配对串（推荐）或一次性配对码
-          <input id="c-code" class="mono" placeholder="fnosvault://pair?base=…&code=XXXX-XXXX-XXXX" spellcheck="false" />
+          <input id="c-code" class="mono" placeholder="kwinkvault://pair?base=…&code=XXXX-XXXX-XXXX" spellcheck="false" />
         </label>
         <p class="hint">在 fnOS「密码保险库 → 设置 → 浏览器插件配对」点「复制配对串」，整串粘贴到这里即可，地址会自动填好。也可以只填配对码，再手动补全下方地址。</p>
         <details>
@@ -36,7 +36,7 @@
           <label>NAS 地址（插件直连地址，含端口，如 http://192.168.1.10:39231）
             <input id="c-origin" placeholder="http://192.168.1.10:39231" spellcheck="false" />
           </label>
-          <label>应用路径（直连端口留空；走统一网关才填 /app/fnosvault）
+          <label>应用路径（直连端口留空；走统一网关才填 /app/kwinkvault）
             <input id="c-app" value="" spellcheck="false" placeholder="直连端口请留空" />
           </label>
           <label>设备名称

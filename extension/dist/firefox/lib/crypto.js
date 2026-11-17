@@ -1,8 +1,8 @@
 /**
- * fnOS Vault —— 端到端加密核心
+ * KwinkVault —— 端到端加密核心
  *
  * ⚠️ 本文件是唯一事实来源（canonical source）：
- *   - Web UI：由 tools/build-fpk.js 同步到 fnosvault/app/server/public/lib/crypto.js
+ *   - Web UI：由 tools/build-fpk.js 同步到 kwinkvault/app/server/public/lib/crypto.js
  *   - 浏览器插件：由 extension/build.js 同步到各 dist 目录下的 lib/crypto.js
  *   不要直接修改拷贝产物。
  *
@@ -12,7 +12,7 @@
  *   https://任意主机 / http://localhost / http://127.0.0.1  → 有
  *   http://192.168.x.x、http://nas.local 等普通 HTTP           → 【没有】
  *
- * 飞牛桌面用 iframe 打开本应用，入口是 `http://<NAS-IP>:5666/app/fnosvault`，
+ * 飞牛桌面用 iframe 打开本应用，入口是 `http://<NAS-IP>:5666/app/kwinkvault`，
  * 既不是 HTTPS 也不是回环地址，于是 `crypto.subtle === undefined`。
  * 而本地开发一直是 `http://127.0.0.1:8787`（有 subtle），所以「本地全绿、装机必炸」。
  *
@@ -47,7 +47,7 @@
  *   - http://localhost / 127.0.0.1 → 有（回环地址被视为可信来源）
  *   - http://192.168.x.x（普通 HTTP，NAS 局域网访问）→ 【没有】
  *
- * 飞牛桌面用 iframe 打开本应用，入口是 `http://<NAS-IP>:5666/app/fnosvault`，
+ * 飞牛桌面用 iframe 打开本应用，入口是 `http://<NAS-IP>:5666/app/kwinkvault`，
  * 既不是 HTTPS 也不是回环地址 —— 于是 `crypto.subtle === undefined`。
  * 本项目的密钥派生（PBKDF2）是第一个碰它的地方，所以现象是：
  *   页面一切正常，一按「创建保险库」就抛
@@ -742,6 +742,9 @@ const SubtleShim = {
 if (typeof globalThis !== "undefined") globalThis.SubtleShim = SubtleShim;
 /* ── 内联副本结束 ── */
 
+/* ⚠️ 协议常量（1.2.0 品牌更名时特意保留 "fnosvault" 字样）：
+ * 以下字符串参与密钥派生（HKDF salt/info）与 verifier 明文，是端到端加密协议的一部分。
+ * 改掉它们 = 所有既有保险库 / 恢复码 / 历史记录永远无法解密。与新品牌无关，永不再改。 */
 const VAULT_VERIFIER_PLAINTEXT = "fnosvault.v1.verifier";
 const RECOVERY_VERIFIER_PLAINTEXT = "fnosvault.v1.recovery.verifier";
 const DEFAULT_KDF = Object.freeze({ algo: "PBKDF2-SHA256", iterations: 310000 });

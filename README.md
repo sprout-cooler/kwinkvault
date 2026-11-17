@@ -1,382 +1,686 @@
-# KwinkVault —— 飞牛 fnOS 端到端加密密码管理器
+<div align="center">
 
-NAS 上只存密文，主密码永不上传。含 Web 保险库 + Chrome / Edge / Firefox 通用浏览器插件。
+# KwinkVault
 
-```
-kwink-vault/
-├── shared/vault-crypto.js       # 唯一事实来源：Web UI 与插件共用同一份加密实现
-├── kwinkvault/                   # fpk 应用包（fnpack build 的输入）
-│   ├── manifest                 # 包名、版本、依赖、网关声明
-│   ├── ICON.PNG / ICON_256.PNG
-│   ├── cmd/                     # 生命周期脚本（main / install / upgrade / uninstall）
-│   ├── config/                  # privilege、resource（共享目录声明）
-│   ├── wizard/                  # 安装向导
-│   └── app/
-│       ├── ui/config            # 桌面入口（iframe + 网关 socket）
-│       └── server/              # Node.js 零第三方依赖服务
-│           ├── server.js        # 路由（含网关前缀剥离）
-│           ├── lib/             # api / store / auth / pairing / ws / http-utils
-│           └── public/          # 前端（原生 JS，无构建步骤）
-├── shared/
-│   ├── vault-crypto.js          # ★ 加密唯一事实来源（构建时内联 subtle-shim）
-│   └── subtle-shim.js           # ★ 纯 JS 加密内核：非安全上下文下替代 crypto.subtle
-├── extension/                   # 浏览器插件：一套源码构建三端
-│   ├── src/                     # manifest.base + 各浏览器 overlay
-│   └── dist/                    # chrome / firefox / edge 目录（源码编译产物，随源码入库）
-├── releases/                    # ★ 唯一的构建产物落点：版本化 fpk + 插件 zip + build-log.json
-├── tools/
-│   ├── lib/state-sync.js        # 共享同步：合成「crypto.js + 内联内核」并拦顶层重名
-│   ├── build-fpk.js             # 打包前同步 + 校验 + 递增版本号 + 调 fnpack + 归档到 releases/
-│   ├── check_fpk_package.py     # 打包门禁：结构/版本/tag/留档/产物落点/编码自检
-│   ├── test-crypto.mjs          # 加密模块单元测试
-│   ├── test-csv.mjs             # CSV 互操作单元测试
-│   ├── test-subtle-shim.mjs     # 纯 JS 内核 vs 原生 WebCrypto 逐字节交叉验证
-│   ├── test-no-webcrypto.mjs    # 无 WebCrypto 环境回归（模拟装机）
-│   ├── smoke-test.mjs           # API 端到端冒烟（需服务在跑）
-│   ├── test-gateway.mjs         # 网关前缀 / 相对路径静态解析
-│   ├── fake-gateway.mjs         # 本地复刻飞牛网关（只转发前缀内请求）
-│   ├── browser-verify.mjs       # 真 Chromium 全链路（务必也跑局域网 IP 那一遍）
-│   ├── probe-secure-context.mjs # 证明「回环有 subtle、局域网 IP 没有」
-│   └── make_icons.py            # 图标生成
-└── docs/
-```
+**端到端加密的密码管理器 —— 主密码永不离开你的设备**
+
+`NAS 应用 v1.2.4` · `浏览器插件 v1.3.3` · `Docker 镜像 kwink/kwinkvault:1.2.4` · `零第三方依赖`
+
+一个服务端 + 一个浏览器插件，覆盖建库、自动填充、登录捕获与多端增量同步。
+服务端只保存密文：没有标题、没有用户名、没有网址，解不开任何一条记录。
+
+[选部署形态](#deploy) · [形态互斥](#exclusive) · [Docker 部署](#docker) · [fnOS 安装](#fnos) · [插件配对](#pair) · [日常使用](#usage) · [备份恢复](#backup) · [排障](#trouble) · [验证清单](#verify) · [开发者](#dev)
+
+</div>
 
 ---
 
-## 关于与仓库地址
+<a id="deploy"></a>
 
-| 项目 | 用途 | 地址 |
+## 一、两种部署形态（只选其一）
+
+**问：可以只用 Docker + 浏览器插件吗？** 可以，这正是 1.2.4 起新增的独立形态，完全不需要飞牛 fnOS。
+容器自带 Web 管理界面，浏览器插件负责日常填密码；**首次必须打开一次 Web 界面建库**（建库属于管理操作，插件不提供），之后日常使用只需要插件，改主密码、导出备份、生成新配对码、管理设备时才需要回 Web 端。
+
+| | Docker 独立部署 | fnOS 应用（fpk） |
 |---|---|---|
-| 官网 | 项目对外主页 | <https://blog.kwink.cn> |
-| Gitee 仓库 | 主远端（`gitee`） | <https://gitee.com/cool_fashion_palace_2514978304/kwinkvault> |
-| GitCode 仓库 | 镜像远端（`gitcode`） | <https://gitcode.com/qq_38832318/kwinkvault> |
+| 适用环境 | x86_64 主机、NAS、云主机、本地电脑（官方镜像为 `linux/amd64`；ARM 主机从源码构建） | 飞牛 fnOS（应用中心） |
+| Web 管理界面 | 容器内 `8080`（官方镜像 Compose 宿主 `18080`），管理口令登录 | fnOS 桌面图标，复用 NAS 登录态 |
+| 插件连接 | 容器 `39231` 端口，Bearer 设备令牌 | 同一端口，Bearer 设备令牌 |
+| 身份来源 | `VAULT_ADMIN_PASSWORD` 管理口令 → HttpOnly 会话 | 统一网关注入的 `X-Trim-Userid`（按 NAS 用户隔离） |
+| 数据落点 | 卷 `/data`（纯密文） | `/var/apps/kwinkvault/var/data`（升级保留） |
+| 交付物 | Docker Hub 镜像 `kwink/kwinkvault:1.2.4`，或源码 `Dockerfile` + `docker-compose.yml` | `releases/kwinkvault_1.2.4_all_20261108.fpk` |
 
-> `manifest` 的 `maintainer_url` / `distributor_url` 与插件 `homepage_url` 统一填官网地址；
-> 仓库地址只在本节维护。应用中心上架审核会实际抓取这些地址，留占位符或填不存在的页面一律被拒。
+> [!CAUTION]
+> **两种形态只能选其一，不能同时部署、不能互为备份、不能混用。**
+> 一套密码库只能由一种形态承载：**装了 fnOS fpk 就不要再起 Docker 容器，用了 Docker 就不要再装 fpk。**
+> 它们不是主备关系，而是两套互不相干的服务 —— 同时装不会带来冗余，只会带来端口冲突和数据分裂。
+> 即使分别放在两台机器上，也只是两个独立的库，插件一次只能连其中一个地址。
 
----
+两种形态共用**同一份服务端代码与加密内核**，保险库数据格式一致；插件不区分后端形态。
+但「格式一致」只说明**数据可以迁移**，绝不表示**服务可以同时运行**。
 
-## 一、加密模型
+<a id="exclusive"></a>
 
-| 层 | 算法 | 说明 |
+#### 为什么不能兼用
+
+| 冲突点 | 代码 / 配置依据 | 同时部署的后果 |
 |---|---|---|
-| 主密钥派生 | PBKDF2-SHA256，默认 310,000 次 | 每库独立随机盐 |
-| 密钥分层 | HKDF-SHA256 | `fnosvault:enc`（AES 包裹）/ `fnosvault:hash`（内容摘要）/ `fnosvault:recovery`（恢复码） |
-| 保险库密钥 | AES-GCM 256 随机 32 字节 | **真正加密数据的密钥**，由主密码包裹后存服务端 |
-| 条目加密 | AES-GCM，AAD 绑定条目 id | 换 id 即解密失败，防记录被整体搬家 |
-| 内容摘要 | HMAC-SHA256 截断 192bit | 服务端用它去重与并发控制，**不需要明文** |
-| 恢复码 | 160bit 熵，Crockford Base32 | 独立 KDF（10 万次），与主密码密钥不可互推 |
-| TOTP | RFC 6238，SHA-1 / 6 位 / 30 秒 | 密钥本地保管 |
+| 设备端口 `39231` | fpk 的 `manifest` 声明 `service_port=39231`，`cmd/main` 用 `TRIM_SERVICE_PORT` 注入 `DEVICE_PORT`；Docker 同样映射宿主 `39231` | 同一台 NAS 上第二个服务绑定端口失败，直接起不来 |
+| 数据目录 | fpk 落在 `${TRIM_PKGVAR}/data`（`/var/apps/kwinkvault/var/data`）；Docker 落在卷 `./data` → `/data/vaults` | 两套互不相干的库，写进其中一套，另一套永远看不到，也不会自动合并 |
+| 用户归属键 | fpk 用网关注入的 `X-Trim-Userid`（如 `1000`）→ `vaults/uid-1000/`；独立模式固定 `uid-standalone` → `vaults/uid-standalone/`（`store.js` 按 `uid-*` 分目录） | 即便把一方的 `data` 目录直接挂给容器，也会落在不同子目录，读不到对方的库 |
+| 插件配对 | 配对串由 `location.hostname + devicePort` 拼成**单一**服务端地址（`app.js`），设备令牌各存各的 `devices.json` | 插件只连其中一套；两边分别建库时极易误以为「已经同步了」 |
 
-**改主密码不需要重加密任何条目** —— 只用新密钥重新包裹 `vaultKey`，几百条记录也是秒级完成。
+#### 已经装了另一种，想换形态怎么办
 
-### 双加密后端（重要）
+这是**一次性迁移**，不是兼用，顺序不能颠倒：
 
-密码学原语有两条实现路径，运行时自动择一：
+1. 在**原形态** Web 端：设置 → 备份与迁移 → **导出明文 CSV**（明文，用完立即删除文件）
+2. 停掉并卸载原形态：Docker 用 `docker compose -f docker-compose.hub.yml down`（先保留 `./data` 以便回退）；fnOS 在应用中心卸载 fpk
+3. 部署新形态 → Web 端建库 → 保存**新的**主密码与恢复码
+4. 新库里：设置 → 备份与迁移 → 从 CSV 导入并核对条数 → **重新配对插件**（旧配对码和设备令牌属于旧服务，不会带过来）
+5. 确认条目、网址、TOTP 全部可读后，再清理旧数据目录
 
-| 环境 | 后端 | 说明 |
-|---|---|---|
-| `https://` 任意主机、`http://localhost`、`http://127.0.0.1` | **原生 WebCrypto** | `crypto.subtle` 可用，速度最快 |
-| `http://192.168.x.x` 等普通 HTTP（**飞牛桌面就是这样打开应用的**） | **纯 JS 内核**（`shared/subtle-shim.js`） | `crypto.subtle` 与 `crypto.randomUUID` 都不存在，由自研内核接管 |
+> [!WARNING]
+> **不要用 Web 端「导入密文备份（JSON）」跨形态搬数据。** 该入口只导入条目密文、不搬
+> `vaultKey`；每个库建库时随机生成独立 `vaultKey`（`shared/vault-crypto.js` 的 `newVaultKey`），
+> 实测用另一库的密钥解密会抛 `OperationError`，而 `fullReload` 对解密失败只写 `console.warn` ——
+> 界面提示「已导入 N 条」但列表里看不到，属于**静默失败**。密文备份用于同一库的离线存档，
+> 跨形态一律走明文 CSV。也**不要**把 fpk 的 `data` 目录直接挂给容器当 `/data`。
 
-两条路径的输出**逐字节一致**（`tools/test-subtle-shim.mjs` 交叉验证 + FIPS-197 / NIST SP 800-38D / RFC 5869 / 4231 官方向量），
-因此在 HTTP 下建的库，换到 HTTPS 也能正常打开，反之亦然。
-
-代价：纯 JS 的 PBKDF2 比原生慢 10–30 倍，默认 310,000 次迭代约需 1–3 秒，界面会显示「正在派生密钥…」。
-
-> ⚠️ 改动加密相关代码前必读：`shared/vault-crypto.js` 与 `shared/subtle-shim.js` 会被内联进**同一个顶层作用域**，
-> 任何顶层重名都会互相覆盖（曾导致 `hkdf` 互相递归、创建保险库时爆栈，且只在浏览器里发作）。
-> 构建脚本 `tools/lib/state-sync.js` 会拦截重名，改动后务必跑一次 `node tools/build-fpk.js --check`。
-
-### 服务端能看到什么
-
-```js
-{ id, rev, updatedAt, deleted, origin, contentHash, ct: { iv, ct } }
+```
+   ┌────────────────────────┐         ┌──────────────────────────────┐
+   │  浏览器插件 (Chrome/    │ Bearer  │  KwinkVault 服务端            │
+   │  Edge/Firefox)         ├────────►│  设备端口 39231 · 只认令牌     │
+   │  填表 / 捕获 / 本地解密 │  密文   │  Web 端口 8080 · 管理界面      │
+   └────────────────────────┘         │  /data 卷 · 只存密文           │
+              ▲                       └──────────────────────────────┘
+              │ 主密码只在本机派生              ▲
+              └──────── Web 端建库 / 配对 ──────┘
 ```
 
-没有标题、没有用户名、没有 URL。服务端能做的是去重、并发控制、增量同步 —— 都不需要明文。
-
-### 恢复码的边界
-
-服务端只持有「用恢复码包裹 vaultKey 的密文」，**恢复码明文从不上传**。丢了两样（主密码 + 恢复码）就真的没有了，这是端到端加密的代价，不是缺陷。
+> [!IMPORTANT]
+> **管理口令 ≠ 保险库主密码。** 管理口令只用于进入 Web 管理界面；主密码只在你本机派生密钥，永不上传。
+> 丢了主密码还有**恢复码**；主密码和恢复码同时丢失，数据永久不可恢复 —— 端到端加密没有后门。
 
 ---
 
-## 二、同步模型
+<a id="quick"></a>
 
-插件与 Web UI 是**两个对等客户端**，不是 C/S 关系。一轮同步固定三步：
+## 二、快速开始
 
-1. **拉** `GET /api/sync/changes?cursor=N` —— 本地解密；opLog 过期则服务端返回 `resync:true`，自动降级全量
-2. **推** `POST /api/sync/push` —— 提交离线期间攒的队列，带 `baseRev` + `idempotencyKey`（幂等，重试不产生重复版本）
-3. **再拉** —— 把刚写进去的版本拉回来对齐 `rev`
+> [!WARNING]
+> **先选一种形态：Docker 或 fnOS fpk，只选其一。** 下面两组命令**只执行其中一组**，不要都跑。
+> 两者互斥，详见[为什么不能兼用](#exclusive)。
 
-第 3 步是关键：**推送结果不作为真相**，写没写成功以拉回来的数据为准。
+**Docker Hub 官方镜像（最快，不需要源码）**
 
-冲突裁决由客户端做（记录整体加密，无法字段级合并）：比 `updatedAtClient`，本地新则覆盖；服务端新则接受服务端版本，**本地改动另存为「（冲突副本）」** —— 任何一边的修改都不会被静默丢弃。
+```bash
+docker run -d --name kwinkvault --restart unless-stopped \
+  -p 8080:8080 -p 39231:39231 \
+  -e VAULT_ADMIN_PASSWORD='换成一串强口令' \
+  -v kwinkvault-data:/data \
+  kwink/kwinkvault:1.2.4
+# 浏览器打开 http://<主机IP>:8080 → 输入管理口令 → 创建保险库 → 保存恢复码
+```
 
-触发：Web UI 走 WebSocket（服务端只推 seq 信号，不发数据）；插件用 alarm 定时拉取（MV3 service worker 会被休眠，长连接保不住）。
+> 8080 是常用端口，常被其它容器 / 本地服务占用。若报 `address already in use`，
+> **只改冒号左边的宿主端口**（`-p 18080:8080`），浏览器改开 `http://<主机IP>:18080`；
+> 设备端口 `39231` 保持不变，配对串不受影响。详见[排障速查](#trouble)。
+
+想用 Compose 管理，官方镜像版是**自包含**的（不建 `.env`，所有参数直接写在 yml 里）：
+
+```bash
+# 先用编辑器把 docker-compose.hub.yml 里的 VAULT_ADMIN_PASSWORD_HASH 换成自己的口令哈希
+docker compose -f docker-compose.hub.yml up -d
+# 浏览器打开 http://<主机IP>:18080
+```
+
+> 该文件默认把 Web 映射到宿主 `18080`（避开常见的 8080 占用）、设备端口 `39231`；
+> 想用 8080 就把端口行 `18080:8080` 改成 `8080:8080`。源码构建版 `docker-compose.yml`
+> 仍走 `.env` 模式，两个文件互不影响。
+
+从源码自行构建（可定制 / ARM 平台）：`cp .env.example .env && docker compose up -d --build`，详见 [3.2 部署步骤](#docker)。
+
+**fnOS**
+
+从 `releases/` 取 `kwinkvault_1.2.4_all_20261108.fpk` → 应用中心「手动安装」→ 桌面打开 → 创建保险库 → 保存恢复码。
+
+两种形态后续都走同一套：[安装插件并配对](#pair) → [日常使用](#usage)。
 
 ---
 
-## 三、构建
+<a id="docker"></a>
+
+## 三、Docker 部署手册
+
+### 3.1 前置条件
+
+- Docker Engine + Compose v2（`docker compose version` 能输出版本）
+- 两个端口可用：Web 管理（官方镜像 Compose 默认宿主 `18080`，`docker run` 与源码版默认 `8080`）、插件直连 `39231`；映射值写在 yml 或 `.env` 里，`8080` 被占用时见[排障速查](#trouble)
+- 首次部署需要一个管理口令（只管 Web 界面，与保险库主密码无关）
+- **同一台机器上不能同时运行 fnOS fpk 版**：两者都占用设备端口 `39231`，且数据互不共享，见[为什么不能兼用](#exclusive)
+
+### 3.2 部署步骤
+
+**方式 A · 官方预构建镜像（推荐）**
+
+镜像 `kwink/kwinkvault:1.2.4`（同时发布 `latest`），`linux/amd64`，压缩后约 59 MB，
+基于 `node:22-alpine`，以非 root 用户 `node` 运行，内置健康检查。不需要源码，也不需要本地装 Node。
+两个 tag 当前 digest 均为 `sha256:02ec85686af9411cd0b975b72c12328f052424ef487597cff281e3ce968dcf28`。
 
 ```bash
-# 1. 单元测试（不需要起服务）
-node tools/test-crypto.mjs          # 加密模块
-node tools/test-csv.mjs             # CSV 互操作
-
-# 1b. 无 WebCrypto 回归（模拟装机环境：没有 crypto.subtle / crypto.randomUUID）
-node tools/test-no-webcrypto.mjs
-# 1c. 纯 JS 内核与原生 WebCrypto 逐字节交叉验证 + 官方向量
-node tools/test-subtle-shim.mjs
-
-# 2. 本地起服务（开发用，监听 HTTP 而非 socket）
-cd kwinkvault/app/server
-VAULT_DATA_DIR=./.dev-data PORT=8787 GATEWAY_PREFIX=/app/kwinkvault node server.js
-
-# 3. API 冒烟（需服务在跑）
-node tools/smoke-test.mjs                     # 服务端需开着限流（默认）
-VAULT_RATE_LIMIT=0 node tools/smoke-test.mjs  # 想连跑多遍时关限流
-
-# 4. 网关链路测试（防止「本地能跑、装到 NAS 白屏」）
-node tools/test-gateway.mjs                                       # 静态解析检查，零依赖
-node tools/test-gateway.mjs http://127.0.0.1:8787/app/kwinkvault   # 追加活体检查
-node tools/test-gateway.mjs http://127.0.0.1:8899/app/kwinkvault   # 经 fake-gateway，最接近真机
-
-# 5. 插件构建（产出三端目录 + 三个可上传商店的 zip）
-cd extension && node build.js
-#   dist/chrome/  dist/firefox/  dist/edge/
-#   dist/kwinkvault-{chrome,firefox,edge}-<版本>.zip
-#   node build.js --no-zip        只出目录，不打 zip
-#   node build.js chrome edge     只构建指定目标
-
-# 6. 打包前检查 + 打包
-node tools/build-fpk.js --check   # 只检查
-node tools/build-fpk.js           # 检查通过后调 fnpack build
+docker run -d --name kwinkvault --restart unless-stopped \
+  -p 8080:8080 -p 39231:39231 \
+  -e VAULT_ADMIN_PASSWORD='换成一串强口令' \
+  -v kwinkvault-data:/data \
+  kwink/kwinkvault:1.2.4
 ```
 
-`VAULT_RATE_LIMIT=0` 关掉服务端配对接口限流，否则冒烟脚本 10 分钟内只能跑一遍
-（该用例会自动跳过，不算失败）。
-
-### ⚠️ 必须跑「非安全上下文」那一遍（本项目最大的坑）
-
-`crypto.subtle` 与 `crypto.randomUUID` **只在安全上下文存在**，而浏览器把
-`localhost` / `127.0.0.1` 当可信来源 —— 即使走 HTTP 也有这两个 API。
-飞牛桌面却是用 iframe 打开的，入口是 `http://<NAS-IP>:5666/app/kwinkvault`：
-**非 HTTPS、非回环 → `crypto.subtle === undefined`**。
-
-所以只测回环地址时，「加密内核缺失」永远测不出来（本地全绿、装机必炸）。
-要复现真机，服务与网关都要监听局域网地址：
+或用随仓库提供的 Compose 文件（**自包含，不读 `.env`**，不本地构建）：
 
 ```bash
-HOST=0.0.0.0 PORT=8787 node kwinkvault/app/server/server.js
-MSYS_NO_PATHCONV=1 node tools/fake-gateway.mjs --port=8899 --upstream=127.0.0.1:8787 --host=0.0.0.0
-
-node tools/browser-verify.mjs http://127.0.0.1:8899/app/kwinkvault      # 安全上下文
-node tools/browser-verify.mjs http://192.168.x.x:8899/app/kwinkvault    # 非安全上下文（关键）
+# 用编辑器打开 docker-compose.hub.yml，把 VAULT_ADMIN_PASSWORD_HASH 换成自己口令的 sha256（64 位十六进制）
+docker compose -f docker-compose.hub.yml up -d
+docker compose -f docker-compose.hub.yml ps
+# 浏览器打开 http://<主机IP>:18080
 ```
 
-后者会在无 WebCrypto 的环境下完整跑完「创建 → 恢复码 → 新建条目 → 刷新 → 锁定」，
-并在开头打印当前后端（`WebCrypto` 或 `pure-js`）。
+`docker-compose.hub.yml` 里所有值都是直接写死的：`image: kwink/kwinkvault:1.2.4`、
+端口 `18080:8080` 与 `39231:39231`、管理口令、会话时长、`./data:/data` 数据卷。
+改端口 / 口令 / 版本一律直接编辑这个文件再重跑 `up -d`；源码构建版 `docker-compose.yml`
+仍使用 `.env`，两个文件互不影响、共用同一份 `./data/`。
 
-**本地数据落点**：生产环境由 `cmd/main` 注入 `VAULT_DATA_DIR=${TRIM_PKGVAR}/data`
-（= `/var/apps/kwinkvault/var/data`，升级保留）。本地直接 `node server.js` 时没有该
-变量，**数据落项目根 `.devdata/data/`**（已在 `.gitignore`）——绝不落包目录，否则
-测试数据会被 `fnpack` 打进 fpk 装到用户 NAS 上，升级即被覆盖。要指定别的目录：
-`VAULT_DATA_DIR=/your/path node kwinkvault/app/server/server.js`。
+> 改了宿主直连端口时，`docker run` 需自行加 `-e DEVICE_EXTERNAL_PORT=<宿主端口>`；
+> Compose 里也必须同步改 `DEVICE_EXTERNAL_PORT`，否则配对串里的端口是错的。
+> 升级把 `image` 的 `1.2.4` 改成新版本号即可（默认锁定版本，避免 `latest` 意外跨版本）。
+> 两种部署方式的 `./data/` 完全兼容，来回切换不丢数据。
 
-### 本地假网关（强烈建议用）
+> [!NOTE]
+> **宿主 8080 被占用**：`docker run` 只把 Web 映射改成 `-p 18080:8080`（容器内端口不动），浏览器开
+> `http://<主机IP>:18080`；`docker-compose.hub.yml` 默认就用的 `18080`，无需改动；
+> 源码构建版则在 `.env` 设 `WEB_PORT=18080` 后重跑 `up -d`。设备端口 39231 不变，配对串无需调整。
+> 上一次启动失败可能留下 `Created` 状态的同名容器，先 `docker rm -f kwinkvault` 再启动。
 
-`tools/fake-gateway.mjs` 复刻飞牛统一网关的行为：**只转发 `gatewayPrefix` 下的请求，其余按主站返回 404 HTML**。
-
-为什么需要它：本服务同时接受 `/app/kwinkvault/xxx` 与 `/xxx` 两种路径，所以本地直连时，
-页面里写错的相对路径（`styles.css` → `/styles.css`）**依然返回 200**，问题被掩盖到装到真机才炸。
+**方式 B · 从源码构建**
 
 ```bash
-MSYS_NO_PATHCONV=1 node tools/fake-gateway.mjs --port=8899 --upstream=127.0.0.1:8787
-# 然后浏览器打开 http://127.0.0.1:8899/app/kwinkvault
+git clone git@gitee.com:cool_fashion_palace_2514978304/kwinkvault.git && cd kwinkvault
+# 或直接解压源码包。GitCode 镜像见文末「关于与仓库」
+cp .env.example .env
 ```
 
-> Windows Git Bash 下必须加 `MSYS_NO_PATHCONV=1`，否则 `/app/kwinkvault` 会被 MSYS 当成路径改写成 `C:/.../Git/app/kwinkvault`（脚本内部有兜底清洗，但会打印告警）。
+编辑 `.env`：
 
-### 真实浏览器验证（可选）
-
-`tools/browser-verify.mjs` 用 Playwright 真的开一次 Chromium：检查资源全部 200、
-CSS 真的生效、图片解码成功、`[hidden]` 元素不渲染、没有透明层拦截点击，
-并跑一遍「创建保险库 → 保存恢复码 → 新建条目 → 锁定 → 刷新」全链路。
-
-playwright 不进项目依赖，装在外面即可：
+```dotenv
+VAULT_ADMIN_PASSWORD=换成一串足够长的随机口令   # 必填
+WEB_PORT=8080                                  # Web 界面宿主端口
+DEVICE_PORT=39231                              # 插件直连宿主端口
+VAULT_SESSION_TTL_HOURS=12                     # Web 会话有效期（小时）
+VAULT_COOKIE_SECURE=0                          # 经 HTTPS 反代时改为 1
+```
 
 ```bash
-mkdir -p ~/pw && cd ~/pw && npm i playwright && npx playwright install chromium
-PLAYWRIGHT_ENTRY=~/pw/node_modules/playwright/index.mjs \
-  node tools/browser-verify.mjs http://127.0.0.1:8899/app/kwinkvault docs/ui-verify.png
+docker compose up -d --build
+docker compose ps          # STATUS 应为 Up (healthy)
+docker compose logs vault  # 看到 "独立部署模式已启用" 即正常
 ```
 
-`build-fpk.js` 不只做同步，它拦的是**装到 NAS 上才暴露**的问题：
+浏览器打开 `http://<主机IP>:8080`，输入管理口令，进入 Web 保险库。
 
-| 检查项 | 不拦会怎样 |
+> [!TIP]
+> 改了宿主端口映射不用担心配对串：`compose` 会自动把 `DEVICE_EXTERNAL_PORT` 设为宿主端口，
+> Web 端「复制配对串」生成的插件地址因此始终正确。手动 `docker run` 时请自行加
+> `-e DEVICE_EXTERNAL_PORT=<宿主端口>`。
+
+**不用 compose 也可以：**
+
+```bash
+docker build -t kwinkvault:local .
+docker run -d --name kwinkvault \
+  -p 8080:8080 -p 39231:39231 \
+  -e VAULT_ADMIN_PASSWORD='你的管理口令' \
+  -v kwinkvault-data:/data \
+  kwinkvault:local
+```
+
+### 3.3 端口与数据
+
+| 端口 | 用途 | 鉴权 | 谁能访问 |
+|---|---|---|---|
+| `8080` | Web 管理界面 + Web API + WebSocket | 管理口令 → HttpOnly 会话 Cookie | 需要管理的人 |
+| `39231` | 插件配对 / 同步 API（仅 `/api/*`，不提供页面） | 配对码一次性兑换的 Bearer 设备令牌 | 浏览器插件 |
+
+数据全部落在 `/data`（compose 默认挂到项目下 `./data/`）：
+
+```
+data/
+├── vaults/
+│   ├── vaults/uid-standalone/vault.json     # 保险库密文 + 同步元数据
+│   ├── vaults/uid-standalone/devices.json   # 设备令牌的 sha256（无明文）
+│   └── pairing.json                          # 未兑换的配对会话
+└── backups/                                  # 每日密文快照（保留 7 天）
+```
+
+**这里没有任何明文密码。** 即便整卷被拷走，没有主密码也解不开条目。
+
+### 3.4 常用运维
+
+下表的 `docker compose` 命令对**源码构建版**直接可用；官方镜像版请统一加
+`-f docker-compose.hub.yml`（例如 `docker compose -f docker-compose.hub.yml logs -f vault`）。
+改配置时，源码版改 `.env`，官方镜像版改 `docker-compose.hub.yml`。
+
+| 想做什么 | 命令 |
 |---|---|
-| CRLF / UTF-8 BOM | `cmd/*` 在 Linux 上 `bad interpreter`，应用根本起不来 |
-| 可执行权限 | Windows 不保留 git mode 位，脚本没有 +x |
-| 启动入口存在性 | 抄模板改了目录就 502 Bad Gateway |
-| nodejs_v22 PATH 注入 | 依赖装了但 `node` 找不到 |
-| 版本号三处一致 | 排障时对着错误版本的日志查 |
-| 开发残留进包 | `.dev-data` 把测试库带进生产 |
-| **包内 `index.html` 缺 `<base href>`** | 网关下样式/脚本/图标全 404，页面只剩裸 HTML |
-| **包内 `lib/api.js` 不是 IIFE** | 与 `app.js` 解构撞名 → 解析期 SyntaxError → 整页不执行 |
-| **包内缺 `[hidden]` 兜底** | 带 `display` 的元素盖掉 `[hidden]`，透明遮罩吃掉全部点击 |
-| 包内 `crypto.js` 与 `shared/` 不一致 | 改完唯一事实来源忘了同步，各端行为分叉 |
+| 看日志 | `docker compose logs -f vault` |
+| 重启 | `docker compose restart` |
+| 升级（官方镜像） | 改 `docker-compose.hub.yml` 里 `image` 的版本号 → `docker compose -f docker-compose.hub.yml up -d`（`/data` 保留） |
+| 升级（源码更新后） | `git pull && docker compose up -d --build`（`/data` 保留） |
+| 改管理口令 | 官方镜像版改 `docker-compose.hub.yml` 的 `VAULT_ADMIN_PASSWORD_HASH`（须为 64 位十六进制）→ `-f docker-compose.hub.yml up -d`；源码版改 `.env` 的 `VAULT_ADMIN_PASSWORD` → `up -d`（旧会话立刻失效） |
+| 备份 | `docker compose stop && tar czf kv-backup.tgz data/ && docker compose start` |
+| 停止 / 卸载 | `docker compose down`（**不会删除** `./data/`；要彻底删除才手动删目录） |
+| 健康检查 | `curl http://127.0.0.1:18080/api/health`（官方镜像 Compose 默认端口；`docker run` 与源码版为 8080）→ `{"ok":true,"version":"1.2.4",...}` |
 
+> [!WARNING]
+> `docker compose down -v`、`docker volume prune`、删除 `./data/` 都会导致**数据不可恢复**（除非另有导出的密文备份）。
+> 备份请用 Web 端「设置 → 导出密文备份（JSON）」，它不依赖容器是否运行。
 
-编码清洗后会**回读校验字节**，不只验证源文件。
+### 3.5 国内网络拉不到基础镜像
 
-### fnpack
+**用官方镜像（方式 A）完全不需要拉基础镜像**，直接从 Docker Hub 取现成镜像即可，这是国内网络下最省事的路径。
 
-官方打包 CLI，**不需要全局安装** —— 它是个便携 exe（约 4MB）。从 https://developer.fnnas.com → 开发者工具 下载后，放到项目 `.tools/` 下即可：
+从源码构建时默认基础镜像是 `node:22-alpine`。若 `docker build` 卡在 `auth.docker.io` 或报 502，在 `.env` 里换国内镜像站即可，无需改任何文件：
 
+```dotenv
+BASE_IMAGE=docker.m.daocloud.io/library/node:22-alpine
 ```
-.tools/fnpack.exe        # Windows
-.tools/fnpack            # Linux / macOS
-```
-
-探测顺序：`FNPACK_PATH` 环境变量 → 项目 `.tools/` → 系统 PATH。三处都没有时脚本给出放置指引，不会静默跳过。
-
-打包完成后脚本会**解包自检产物**，分两层：
-
-1. **结构**：确认是 tar.gz、顶层含 `manifest` / `app.tgz` / `cmd/` / `config/` / 两个图标，且 `cmd/` 下不少于 8 个生命周期脚本；
-2. **内容**：钻进 `app.tgz`，按 `app/ui/config` 的 `gatewayPrefix` 反查包内 `index.html` 是否带正确的 `<base href>`、`lib/api.js` 是否为 IIFE、`styles.css` 是否带 `[hidden]` 兜底、`lib/crypto.js` 是否与 `shared/vault-crypto.js` 逐字节一致。
-
-只验结构不验内容，就会出现「包看着没毛病、装到机器上却白屏」。
-
----
-
-## 四、部署到 NAS
-
-1. `node tools/build-fpk.js` —— 自动递增版本号、打包，并把产物归档到 `releases/`
-2. 从 `releases/` 取最新的 `<appname>_<version>_<platform>_<日期>.fpk`（**不要去项目根找包**，那里不会再有产物）
-3. fnOS 应用中心 → 手动安装 → 选该 fpk
-4. 首次打开设置主密码 → **务必离线保存恢复码**
-5. 装完把 `releases/` 提交留档：`git add releases/ && git commit -m "v<版本>: <改动>" && git push origin main --tags`
-
-### 排障入口
 
 ```bash
-cat /var/apps/kwinkvault/var/app.log     # 第一入口
-ls  /var/apps/kwinkvault/target/server   # 确认入口文件在
+docker compose up -d --build
 ```
 
-| 现象 | 常见根因 |
+手动 `docker build` 时等价写法：`docker build --build-arg BASE_IMAGE=<镜像地址> -t kwinkvault:local .`
+
+镜像内**没有任何 apt / npm 安装步骤**，构建只需拉一个基础镜像 + 拷入 268KB 源码。
+
+### 3.6 用 HTTPS 反向代理（可选，推荐公网/半公网场景）
+
+只反代 `8080`；`39231` 是插件直连端口，插件没有网页登录态，**不要套需要登录态的网关**。
+
+```nginx
+server {
+    listen 443 ssl;
+    server_name vault.example.com;
+
+    location / {
+        proxy_pass         http://127.0.0.1:8080;
+        proxy_set_header   Host $host;
+        proxy_set_header   X-Forwarded-For $proxy_add_x_forwarded_for;
+        # 实时同步信号走 WebSocket，Upgrade 头不能少
+        proxy_http_version 1.1;
+        proxy_set_header   Upgrade $http_upgrade;
+        proxy_set_header   Connection "upgrade";
+    }
+}
+```
+
+同时把会话 Cookie 设为 Secure 并重建容器：源码版在 `.env` 设 `VAULT_COOKIE_SECURE=1`，
+官方镜像版把 `docker-compose.hub.yml` 里 `VAULT_COOKIE_SECURE` 改成 `"1"`。
+插件地址仍是 `http://<主机IP>:39231`（或你为它单独配置的 TLS 终结），应用路径留空。
+
+> [!NOTE]
+> 直接走 `http://192.168.x.x:8080` 属于浏览器「非安全上下文」，没有 `crypto.subtle`。
+> 本项目内置纯 JS 加密内核自动接管，输出与原生 WebCrypto **逐字节一致**，代价是解锁时派生密钥慢 1–3 秒 ——
+> 界面会显示「正在派生密钥…」，属预期行为，不是卡死。
+
+### 3.7 独立模式的安全边界
+
+| 防线 | 实现 |
 |---|---|
-| 安装报"执行脚本错误" | 脚本带 BOM/CRLF（build-fpk 已拦，但手工改过就要重跑） |
-| 打开 502 | 服务没起来：看 `app.log`，多为入口路径或 node 找不到 |
-| **页面出来了但没样式、图标是破图、只有一行文字和一个「–」** | 页面里的相对路径被解析到了站点根（缺 `<base href>`）。用 `node tools/test-gateway.mjs` 复查；本地直连测不出来，必须经 `tools/fake-gateway.mjs` |
-| **样式正常但界面一片空白、点什么都没反应** | 两个可能：① 某个 `lib/*.js` 泄漏了全局名与 `app.js` 撞名（解析期 SyntaxError），`test-gateway.mjs` 阶段 1b 会报；② 有元素带 `display` 盖掉了 `[hidden]`，铺出透明遮罩挡住点击，看 `browser-verify.mjs` 的「[hidden] 元素」与「命中测试」两项 |
-| **点「创建保险库」报 `Cannot read properties of undefined (reading 'importKey')`** | `crypto.subtle` 不存在 —— 页面在非安全上下文（HTTP 且非 `localhost`），这正是飞牛桌面打开应用的方式。1.0.2 起内置纯 JS 加密内核自动兜底；若仍报错，说明包内没打进内核，跑 `node tools/test-no-webcrypto.mjs` 与 `node tools/build-fpk.js --check` |
-| **点「新建」报 `crypto.randomUUID is not a function`** | 同上的成因（`randomUUID` 也只在安全上下文有）。代码里不要直接调 `crypto.randomUUID()`，统一用 `VC.newUuid()` |
-| **创建/解锁卡特别久（数秒）** | 正常现象：非安全上下文下走纯 JS PBKDF2，比原生慢 10–30 倍。界面会显示「正在派生密钥…」；想更快可把派生强度从 310k 降到 100k |
-| 页面正常但数据空 | 看浏览器实际请求的 URL 是不是少了斜杠 |
-| 改完没生效 | manifest `version` 没递增，覆盖了但没重装 |
-| **插件一直「配对中」，options 控制台报 `Cannot read properties of null (reading 'kdf')`** | 插件把地址填成了统一网关入口（`/app/kwinkvault`）：飞牛网关对每个请求强制校验 **NAS 网页登录态**，插件没有网页会话，拿到的是登录页 HTML 而非 JSON。1.0.3 起新增**设备直连端口**（`service_port=39231`，只认 Bearer 令牌、忽略可伪造的 X-Trim 头）。处理：Web 端设置页点「复制配对串」整串粘进插件（自动填好 `http://<NAS-IP>:39231`、应用路径留空）；手动填时 NAS 地址带 39231 端口、应用路径留空 |
-| 插件提示「NAS 返回了网页而不是接口数据（BAD_RESPONSE）」 | 同上，仍是网关入口/登录态问题，改用一键配对串或 39231 直连地址。此错误不会清空已兑换的令牌，地址改对后点「重新检查保险库」即可，不用重新生成配对码 |
-| 配对成功但提示「保险库还没创建」 | 正常的中间态：令牌已保存，去飞牛桌面打开本应用完成建库，回插件点「重新检查保险库」（配对码一次性，此流程不浪费配对码） |
-| **Web 端点「复制配对码/恢复码」没反应** | 飞牛桌面是 HTTP 非安全上下文 + 跨源 iframe：`navigator.clipboard` 不存在，`execCommand("copy")` 还可能被 Permissions Policy 拒绝。1.0.3 起复制统一走三级降级（Clipboard API → execCommand → 弹出顶层 blob 窗口一键复制）；若弹窗也被拦截，界面会选中文本提示手动 Ctrl+C |
-| 插件连不上 | 确认 39231 设备端口可达（`curl http://<NAS-IP>:39231/api/health`）、配对码未过期（10 分钟）、设备令牌未被吊销 |
+| 伪造身份 | 独立模式**完全不读** `X-Trim-*` 头；局域网内伪造这些头不会获得任何权限 |
+| 会话令牌 | 32 字节随机值，`HttpOnly` + `SameSite=Lax` Cookie，前端 JS 读不到；服务重启即失效 |
+| 口令爆破 | 同一 IP 连续 5 次错误锁定 60 秒；口令可用 sha256 哈希提供，避免 `docker inspect` 泄露明文 |
+| 端口隔离 | Web 会话 Cookie 在 `39231` 端口**无效**，设备端口只认 Bearer 设备令牌 |
+| 写操作 | 沿用同源 CSRF 校验 + 强制 `Content-Type: application/json` |
+| 数据 | 服务端只有密文；管理口令泄露 ≠ 保险库内容泄露（仍需主密码） |
+
+管理口令支持明文或 sha256 哈希两种写法，服务端二选一（`^[a-f0-9]{64}$` 校验哈希格式）。
+源码构建版 `docker-compose.yml` 默认用明文（`.env` 里的 `VAULT_ADMIN_PASSWORD`），
+想改用哈希就把该行换成 `VAULT_ADMIN_PASSWORD_HASH: "${VAULT_ADMIN_PASSWORD_HASH:?请设置口令的 sha256 十六进制}"`。
+官方镜像版 `docker-compose.hub.yml` **已默认使用 `VAULT_ADMIN_PASSWORD_HASH`**（仓库被 Git 跟踪，
+不放明文口令）：文件里的 64 个 0 只是占位值，能启动但登不进去，部署前必须换成自己的哈希。
+生成方式：`printf '你的口令' | sha256sum`，取输出开头的 64 位十六进制串。
 
 ---
 
-## 五、插件分发
+<a id="fnos"></a>
 
-一套源码 → 三端产物，`cd extension && node build.js` 一次出齐。
+## 四、fnOS 应用安装（fpk）
 
-| 目标 | 内核 | background | 安装（本地调试） | 商店上传 |
-|---|---|---|---|---|
-| Chrome | Chromium | MV3 `service_worker` | `chrome://extensions` → 开发者模式 → 加载已解压 | `kwinkvault-chrome-*.zip` → Chrome Web Store |
-| Edge | Chromium | MV3 `service_worker` | `edge://extensions` → 开发人员模式 → 加载解压缩 | `kwinkvault-edge-*.zip` → Edge Add-ons |
-| Firefox | Gecko | MV3 `background.scripts` + `gecko.id` | `about:debugging#/runtime/this-firefox` → 临时载入 | `kwinkvault-firefox-*.zip` → AMO |
+> [!WARNING]
+> 安装前确认这台 NAS 上**没有运行 KwinkVault 的 Docker 容器**：两种形态只选其一，见[为什么不能兼用](#exclusive)。
+> 已用 Docker 的请先在原容器导出明文 CSV，卸载/停用后再按本章安装。
 
-zip 用 Node 内置 `zlib` 手工构造（crc32 + deflateRaw），**零第三方依赖**；打包后回读校验，确认 `manifest.json` 在 zip 根目录（商店硬要求），坏包不出门。
+1. 取包：`releases/kwinkvault_1.2.4_all_20261108.fpk`（版本化归档，只新增不覆盖）
+2. fnOS 应用中心 → **手动安装** → 选择该 fpk
+3. 桌面打开「KwinkVault 密码管理器」→ 设置主密码 → **离线保存恢复码**
+4. 插件配对见下一节；配对串里的地址是 `http://<NAS-IP>:39231`（设备直连端口），**应用路径留空**
 
-### 插件怎么连上 NAS（1.0.3 起）
+> [!IMPORTANT]
+> 不要把插件地址填成 `http://<NAS-IP>:5666/app/kwinkvault`：飞牛统一网关对每个请求校验 NAS 网页登录态，
+> 插件没有网页会话，会拿到登录页 HTML 而不是 JSON（报 `BAD_RESPONSE`）。
 
-**推荐：一键配对串。** Web 端「设置 → 浏览器插件配对 → 复制配对串」，在插件设置页第一个输入框整串粘贴即可，地址全自动：
+排障入口：`cat /var/apps/kwinkvault/var/app.log`。
+
+---
+
+<a id="pair"></a>
+
+## 五、安装浏览器插件并配对
+
+### 5.1 安装
+
+`releases/` 下有现成的三端 zip（版本 `1.3.3`），也可自行 `cd extension && node build.js` 构建。
+
+| 浏览器 | 本地加载 | 商店包 |
+|---|---|---|
+| Chrome | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.3_20261024.zip` |
+| Edge | `edge://extensions` → 开发人员模式 → 加载解压缩 | `kwinkvault-edge-1.3.3_20261024.zip` |
+| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入 | `kwinkvault-firefox-1.3.3_20261024.zip` |
+
+### 5.2 一键配对（推荐）
+
+1. Web 端「**设置 → 浏览器插件配对**」→ 点「生成配对码」→ 点「**复制配对串**」
+2. 插件弹窗 → 设置页 → 把整串粘进第一个输入框，地址自动填好
+3. 插件提示配对成功 → 回 Web 端完成建库（若还没建）→ 插件点「重新检查保险库」
+
+配对串格式：
 
 ```
 kwinkvault://pair?base=http%3A%2F%2F192.168.1.10%3A39231&code=XXXX-XXXX-XXXX
 ```
 
-- `base` 指向**设备直连端口 39231**（manifest 的 `service_port`，NAS 上由 `TRIM_SERVICE_PORT` 注入）。该端口与 NAS 网页登录态无关，只接受配对兑换的 Bearer 设备令牌；端口上出现的 `X-Trim-*` 头一律不采信（局域网可伪造）。
-- 手动配对时：NAS 地址填 `http://<NAS-IP>:39231`，**应用路径留空**；只有在浏览器恰好有 fnOS 网页登录态时，走 `/app/kwinkvault` 网关入口才可能通（不推荐，登录态一失效就拿到登录页 HTML）。
-- 插件侧任何响应都必须是 JSON：拿到 HTML 登录页会报 `BAD_RESPONSE` 而不是静默返回 null；配对成功后读取保险库失败**不清令牌**，可「重新检查保险库」。
+配对码 **10 分钟有效、只能用一次**；兑换后插件持有独立的 Bearer 设备令牌，与 Web 会话完全解耦（重启容器、退出 Web 登录都不影响插件同步）。
 
-> Safari 不在常规构建范围（需在装 Xcode 的 Mac 上转换宿主 App）。如需，见 `docs/safari.md`。
+手动填写时：地址填 `http://<主机IP>:39231`，**应用路径留空**。
+
+### 5.3 状态与重新授权
+
+| 插件右上角 | 含义 / 处理 |
+|---|---|
+| 绿色「已同步」 | 正常 |
+| 「同步异常」 | 悬停看具体错误；多为地址写错、端口不通、令牌被吊销 |
+| ⟳ 刷新按钮 | 令牌失效时点击，后台走授权页重新授权，恢复同步；用配对码连接的设备会兜底跳设置页 |
+| 角标「1」 | 有登录凭据待处理，点开插件即可看到保存卡片 |
 
 ---
 
-## 六、版本与产物规则
+<a id="usage"></a>
 
-**版本号（强制）**
+## 六、日常使用手册
 
-- 每次 `node tools/build-fpk.js` **自动递增 `manifest.version`**（默认 patch），绝不复用同一版本号重复出包
-- 可选 `--bump major|minor|patch` 选段，或 `--set-version X.Y.Z` 显式指定；`--no-bump` 仅供排障
-- 递增时**同步更新 `app/server/lib/api.js` 的 `APP_VERSION`**（脚本自动做）—— 否则会出现「包是 1.2.1、后端自报 1.2.0」的版本串台，排障时两边打架
-- **版本号与 Git tag 强绑定**：若 `v<新版本>` tag 已存在，脚本直接报错退出（该版本发过），且此时 manifest 尚未改写，失败构建不消耗版本号
+### 6.1 首次：建库与恢复码
 
-**产物落点（强制）**
+Web 端首次打开点「创建保险库」：设置主密码 → 选派生强度（默认 310,000 次 PBKDF2-SHA256）→ 确认已记忆主密码 → 创建。
+创建成功后弹出**恢复码**，它是忘记主密码时唯一的退路，**只显示这一次**，请打印或存进另一个密码库。
 
-- **所有 `.fpk` 与构建中间产物只落在本项目 `releases/`**，不得散落到项目根、包目录、`dist/`、`build/`、`dist-archive/` 或用户主目录
-- 归档命名 `<appname>_<version>_<platform>_<YYYYMMDD>[_n].fpk`，**只新增不覆盖**；用**移动**而非复制，构建完项目根不留残骸
-- 每次构建向 `releases/build-log.json` 追加一条记录（时间/版本/平台/文件名/commit/备注）
-- `releases/` 下的版本化包与构建记录**必须提交 Git 留档**（`.gitignore` 已放行），发版时 `git add releases/` 一并提交并推双远端
-- 浏览器插件 zip 同样归档到 `releases/`（`<appname>-<browser>-<version>_<date>.zip`）
-- 打包前先跑门禁：`python3 tools/check_fpk_package.py kwinkvault`
+> [!WARNING]
+> 恢复码明文从不上传，服务端只持有「用它包裹 vaultKey 的密文」。
+> 丢了它 + 主密码，任何人都救不回来，包括开发者。
 
-```bash
-node tools/build-fpk.js --check              # 只同步 + 校验，不打包不递增
-node tools/build-fpk.js                      # 校验 + patch 递增 + 打包 + 归档
-node tools/build-fpk.js --bump minor --tag   # minor 递增 + 自动打注解 tag
+### 6.2 条目管理
+
+- **新建 / 编辑**：标题、用户名、密码、备注、TOTP、自定义字段
+- **多个网址**：条目编辑页点「＋ 添加网址」，同一账密适用于多个站点时不再重复建条目；CSV 导入导出、搜索、填充匹配全部覆盖多网址
+- **查重合并**：插件弹窗右上角或 Web 端列表底部「查重合并」，把用户名+密码完全相同的条目归组，网址归拢到最早创建的那条，其余删除（修改历史可恢复）
+- **搜索**：标题 / 用户名 / 网址
+
+### 6.3 自动填充与匹配排序
+
+在登录框聚焦时，插件按「当前站点」给出候选，**排序精确到 (域名/IP) + 端口**：
+
+| 优先级 | 匹配情况 |
+|---|---|
+| 最高 | 同 host + 同端口 + 路径前缀命中 |
+| 高 | 同 host + 同端口 |
+| 中 | 同 host 异端口 / `www` 等价 + 同端口 |
+| 低 | 同注册域的子域 + 同端口 / 域亲和异端口 |
+
+插件弹窗列表里，当前标签页所属站点的条目置顶并标「本站」。同一主机不同端口（如 `:8080` 与 `:80`）分别保存、分别提示、互不合并。
+
+### 6.4 保存 / 更新登录信息
+
+登录动作发生的瞬间同步捕获凭据（兼容 SPA `fetch` 登录、点击式登录、密码框回车、表单跳转），三条通道互为兜底：
+
+1. **页内气泡**：密码框旁弹「保存登录信息？」/「更新登录信息？」，45 秒自动隐藏；SPA 原地弹，跳转后在新页面重现
+2. **工具栏角标「1」**：不受页面跳转影响，随时可点开
+3. **插件弹窗保存卡片**：锁定状态下也暂存，解锁后出卡片
+
+三个动作：「保存 / 更新」「忽略」「一律不」（把该站点 host+端口 拉黑，此后不再提示）。
+若同账密条目已存在，默认提示「**并入该条目**」而不是新建重复项。
+
+### 6.5 同步与冲突
+
+插件与 Web 端是**对等客户端**，一轮同步固定「拉 → 推 → 再拉」，以最后拉回的数据为准。
+冲突时记录整体加密、无法字段级合并：本地新则覆盖；服务端新则接受服务端版本，**本地改动另存为「（冲突副本）」**，任何一边都不会被静默丢弃。
+Web 端变更由 WebSocket 推 seq 信号触发，插件由定时拉取触发（MV3 service worker 会被休眠）。
+
+### 6.6 锁定、退出、导入导出
+
+| 操作 | 位置 | 效果 |
+|---|---|---|
+| 锁定 | Web 顶栏 / 插件弹窗 | 立即清除本机会话里的 vaultKey，需重新输主密码 |
+| 退出 | Web 顶栏（仅 Docker 独立模式） | 结束管理会话，回登录页；**不影响已配对插件** |
+| 导出密文备份 | 设置 → 备份与迁移 | JSON，纯密文；**仅适合同一保险库**的离线存档 / 文件级恢复 |
+| 导出明文 CSV | 设置 → 备份与迁移 | 明文，**跨形态迁移的唯一推荐方式**，用完删除文件 |
+| 导入密文备份 | 设置 → 备份与迁移 | 只导入条目密文；跨库因 `vaultKey` 不同会静默失败，见[为什么不能兼用](#exclusive) |
+| 导入 CSV | 设置 → 备份与迁移 | 支持 KwinkVault / Bitwarden / Chrome / Edge 导出的 CSV，导入前预览条数 |
+
+---
+
+<a id="backup"></a>
+
+## 七、备份与灾难恢复
+
+**推荐顺序：Web 端导出密文备份 → 再备份 `/data` 卷。** 前者是自包含的单文件，数据格式跨形态一致，
+适合**同一保险库**的离线存档与文件级恢复；**换形态（Docker ↔ fnOS）请改用明文 CSV 导出后在新库导入**，
+原因与步骤见[为什么不能兼用](#exclusive)。
+
+| 场景 | 处理 |
+|---|---|
+| 容器被删但 `./data/` 在 | 重新 `docker compose up -d --build`，数据自动加载；插件令牌保留 |
+| 主密码忘了 | 用恢复码在解锁页重置；成功后**换发新恢复码**，旧的立即作废 |
+| 恢复码丢了但还能解锁 | 设置 → 重新生成恢复码，旧的立即作废 |
+| 主密码 + 恢复码都丢了 | 不可恢复。若有密文备份，也仍需二者之一 |
+| 升级后异常 | `/data` 未动，可回退到旧镜像/旧 fpk；Web 端密文备份兜底 |
+
+---
+
+<a id="trouble"></a>
+
+## 八、排障速查
+
+| 现象 | 常见根因 / 处理 |
+|---|---|
+| 同时装了 fpk 和 Docker：第二个服务起不来、插件连上是空库、新条目在另一边看不到 | 两种形态**互斥**，见[为什么不能兼用](#exclusive)。只保留一套：原形态导出明文 CSV → 停掉并卸载其中一套 → 另一套建库后导入 CSV → 重新配对插件。两套不会自动同步，也不要把 fpk 的 `data` 目录直接挂给容器 |
+| `docker run` 报 `failed to bind host port ... address already in use` | 宿主 `8080` 被别的容器 / 进程占用（Docker Desktop 上常见于另一个正在运行的容器）。先查占用者：`docker ps -a --format '{{.Names}} {{.Ports}}'`、`netstat -ano \| findstr :8080`。推荐**只改宿主 Web 映射**为 `-p 18080:8080 -p 39231:39231`，浏览器开 `:18080`；设备端口不动则配对串不变（`docker-compose.hub.yml` 默认已是 `18080`；源码版在 `.env` 设 `WEB_PORT=18080` 后重跑 `up -d`）。别改容器内 `8080/39231`，也别用 `docker compose down -v`。上次启动失败可能留下 `Created` 的同名容器，先 `docker rm -f kwinkvault` |
+| 容器起不来，日志提示「需要管理口令」 | 源码构建版 `.env` 没设 `VAULT_ADMIN_PASSWORD`（或 HASH）；独立模式强制要求。官方镜像 Compose 内置的是占位哈希（64 个 0，格式合法所以能启动、但登不进去），把 `docker-compose.hub.yml` 里 `VAULT_ADMIN_PASSWORD_HASH` 换成自己口令的 sha256（64 位十六进制）即可；写错成非 64 位 hex 会被服务端拒绝启动 |
+| 打开 Web 一直是登录页，输对口令也回登录页 | 会话 Cookie 没带上：检查是否经 HTTPS 反代却没设 `VAULT_COOKIE_SECURE=1`；或浏览器禁用了 Cookie |
+| 登录接口 429 | 连续 5 次错误触发 60 秒锁定，等一会再试 |
+| 页面样式全丢 / 图标破图 | Docker 形态也可能是把 `GATEWAY_PREFIX` 改成了非空值却没配好 `<base>`；独立部署应保持 `none` |
+| 创建/解锁特别慢（数秒） | 非安全上下文（HTTP + 局域网 IP）走纯 JS PBKDF2，比原生慢 10–30 倍，属预期；想快可上 HTTPS 或降低派生强度 |
+| 插件提示 `BAD_RESPONSE` / 一直「配对中」 | 地址填成了网关注口或应用路径没留空；改用一键配对串，地址应为 `http://<IP>:39231` |
+| 插件连不上 | `curl http://<IP>:39231/api/health` 应返回 JSON；检查宿主端口映射、防火墙、配对码是否过期（10 分钟） |
+| 配对成功但提示「保险库还没创建」 | 正常中间态：去 Web 端建库，回插件点「重新检查保险库」，不浪费配对码 |
+| 改了宿主端口后配对串地址不对 | `DEVICE_EXTERNAL_PORT` 要等于宿主端口；compose 已自动处理，手动 `docker run` 需显式传 |
+| Web 端复制配对码/恢复码没反应 | 非安全上下文下 `navigator.clipboard` 不可用；界面会降级到选中文本提示手动 Ctrl+C |
+| fnOS：打开 502 / 安装脚本错误 | 看 `/var/apps/kwinkvault/var/app.log`；多为脚本 CRLF/BOM 或 node 路径，打包门禁已拦，手工改过需重跑构建 |
+| fnOS：页面白屏、点什么都没反应 | `lib/*.js` 全局名撞名或 `[hidden]` 遮罩；跑 `node tools/test-gateway.mjs` 与 `tools/browser-verify.mjs` 定位 |
+
+日志入口：Docker `docker compose logs -f vault`；fnOS `cat /var/apps/kwinkvault/var/app.log`。
+
+---
+
+<a id="verify"></a>
+
+## 九、真机验证清单（请按项确认）
+
+> 以下项目需要真实设备 / 真实浏览器环境，由你执行；我这边只完成了本地协议级与容器级验证（见 10.5「本次验证记录」）。
+> 每项都写明了「怎么算通过」和「出问题时请把什么信息给我」。
+> **验证前请确认只部署了一种形态**（Docker 或 fpk），见[为什么不能兼用](#exclusive)。
+
+| # | 做什么 / 怎么操作 | 看到什么算通过 | 出问题时请给我 |
+|---|---|---|---|
+| 1 | `cp .env.example .env`，改好口令，`docker compose up -d --build`，再 `docker compose ps` | STATUS 为 `Up (healthy)`；`logs` 有「独立部署模式已启用」 | `docker compose logs vault` 全文 |
+| 2 | 浏览器打开 `http://<局域网IP>:8080` | 出现「登录管理界面」，页面样式完整 | 截图 + 浏览器 Console 报错 |
+| 3 | 输入管理口令登录 | 进入保险库界面，顶栏显示版本号 v1.2.4 与「退出」按钮 | 截图 + Console 报错 |
+| 4 | 首次创建保险库，抄下恢复码 | 创建成功，解锁后能新建条目 | 截图 + 报错原文 |
+| 5 | 局域网 IP（非 localhost）下解锁 | 显示「正在派生密钥…」，1–3 秒后正常解锁 | 截图 + 耗时描述 |
+| 6 | 设置 → 生成配对码 → 复制配对串 → 粘进插件设置页 | 插件状态变绿「已同步」，Web 端设备列表出现新设备 | 插件 options 页 Console 输出 + 配对串（可隐去 code） |
+| 7 | 在一个测试登录页输入新账密并点登录 | 页内气泡/角标/弹窗卡片至少一处出现保存提示；保存后 Web 端能看到 | 站点 URL（可脱敏）+ 页面截图 |
+| 8 | `docker compose restart` 后刷新 Web 与插件 | Web 需重新输管理口令；**插件无需重新配对**且数据完整 | `docker compose logs vault` + 插件状态截图 |
+| 9 | 改 `.env` 的 `DEVICE_PORT` 为非 39231 后重建，重新生成配对串 | 配对串里的端口与新宿主端口一致，插件能配对 | 新旧配对串（隐去 code）+ `.env` 端口项 |
+| 10 | fnOS 装 1.2.4 fpk（回归） | 桌面打开正常、原数据完整、插件无需重新配对 | `/var/apps/kwinkvault/var/app.log` + 截图 |
+| 11 | 在**另一台没构建过镜像、且没有 `.env` 的机器**上 `docker pull kwink/kwinkvault:1.2.4`，把 `docker-compose.hub.yml` 里的 `VAULT_ADMIN_PASSWORD_HASH`（占位值 64 个 0）换成自己口令的 sha256，再 `docker compose -f docker-compose.hub.yml up -d`，浏览器开 `http://<局域网IP>:18080` | 匿名拉取成功、无需 `.env` 即可启动、容器 `Up (healthy)`、`/api/health` 返回 `v1.2.4`、管理口令能登录；`docker image inspect kwink/kwinkvault:1.2.4 --format '{{json .RepoDigests}}'` 的 digest 与手册 3.2 一致 | `docker pull` 完整输出 + `docker compose -f docker-compose.hub.yml config` + `logs vault` 全文 |
+| 12 | 在宿主 `8080` 已被占用的机器上，先 `docker rm -f kwinkvault` 清掉失败残留，再改用 `-p 18080:8080 -p 39231:39231` 启动（`docker-compose.hub.yml` 默认就是 18080，无需改配置），浏览器开 `http://<局域网IP>:18080`，最后用该容器生成配对串配对插件 | 容器 `Up (healthy)`、Web 管理口令可登录、配对串里的设备端口仍是 `39231`、插件状态变绿 | `docker ps -a` 输出 + `docker logs kwinkvault` 全文 + 浏览器 Console 报错 |
+
+---
+
+<a id="dev"></a>
+
+## 十、开发者文档
+
+### 10.1 目录结构
+
+```
+kwinkvault/
+├── shared/                       # 加密唯一事实来源（vault-crypto.js + subtle-shim.js）
+├── kwinkvault/                   # fpk 包源码（fnpack build 输入）
+│   ├── manifest                  # 包名 / 版本 / 网关与端口声明
+│   ├── cmd/ config/ wizard/      # 生命周期脚本、权限、安装向导
+│   └── app/server/               # 零第三方依赖 Node.js 服务
+│       ├── server.js             # 双入口：Web/网关 + 设备直连端口
+│       ├── lib/                  # api / auth / standalone-auth / store / pairing / ws
+│       └── public/               # 前端（原生 JS，无构建步骤）
+├── extension/                    # 一套源码构建三端插件
+├── releases/                     # 唯一构建产物落点（fpk + 插件 zip + build-log.json）
+├── tools/                        # 测试、门禁、假网关、打包与镜像发布脚本
+├── Dockerfile / docker-compose.yml / docker-compose.hub.yml
+├── .env.example / .dockerignore
+└── docs/                         # 更细的专项文档（见文末）
 ```
 
+### 10.2 加密与同步模型（要点）
+
+| 层 | 算法 |
+|---|---|
+| 主密钥派生 | PBKDF2-SHA256，默认 310,000 次，每库独立随机盐 |
+| 密钥分层 | HKDF-SHA256（`fnosvault:v1` / `:enc` / `:hash` / `:recovery` —— **协议常量永不改**，改了旧数据解不开） |
+| 保险库密钥 | AES-GCM 256 随机 32 字节，由主密码包裹后存服务端 |
+| 条目加密 | AES-GCM，AAD 绑定条目 id；内容摘要 HMAC-SHA256 截断 192bit |
+| 恢复码 | 160bit 熵，Crockford Base32，独立 KDF，与主密码密钥不可互推 |
+| TOTP | RFC 6238 / SHA-1 / 6 位 / 30 秒 |
+
+改主密码只需重新包裹 `vaultKey`，**条目无需重加密**。服务端可见的只有
+`{ id, rev, updatedAt, deleted, origin, contentHash, ct: { iv, ct } }` —— 去重与并发控制都不需要明文。
+
+**双加密后端**：安全上下文（`https://` / `localhost`）走原生 WebCrypto；普通 HTTP + 局域网 IP 走自研纯 JS 内核
+（`shared/subtle-shim.js`）。两条路径输出逐字节一致（官方向量 + 交叉验证测试）。
+改动加密代码前必读：`shared/` 两个文件会内联进**同一个顶层作用域**，顶层重名会互相覆盖；
+`node tools/build-fpk.js --check` 会拦截重名。
+
+同步固定「拉 `GET /api/sync/changes?cursor=N` → 推 `POST /api/sync/push`（带 `baseRev` + 幂等键）→ 再拉」，
+第 3 步是关键：推送结果不作为真相。
+
+### 10.3 测试与构建
+
+```bash
+# 单元测试（不需要起服务）
+node tools/test-crypto.mjs
+node tools/test-csv.mjs
+node tools/test-no-webcrypto.mjs       # 模拟装机环境：无 crypto.subtle
+node tools/test-subtle-shim.mjs        # 纯 JS 内核 vs 原生 WebCrypto 逐字节交叉验证
+node tools/test-gateway.mjs            # 网关前缀 / 相对路径静态解析
+node tools/test-standalone.mjs         # 独立部署形态（自启自停，35 条断言，含负向用例）
+
+# 本地起服务（fnOS 形态）
+cd kwinkvault/app/server
+VAULT_DATA_DIR=./.dev-data PORT=8787 GATEWAY_PREFIX=/app/kwinkvault node server.js
+# 另开终端：
+node tools/smoke-test.mjs                       # 服务端需保持默认限流
+
+# 假网关（强烈建议，复刻飞牛「只转发前缀内请求」的行为）
+MSYS_NO_PATHCONV=1 node tools/fake-gateway.mjs --port=8899 --upstream=127.0.0.1:8787
+node tools/test-gateway.mjs http://127.0.0.1:8899/app/kwinkvault
+
+# 插件构建（三端目录 + 三个可上传商店的 zip）
+cd extension && node build.js
+
+# 打包前检查 / 出 fpk（自动递增版本 + 归档 releases/）
+node tools/build-fpk.js --check
+node tools/build-fpk.js
+```
+
+> **必须跑「非安全上下文」那一遍**：`localhost` 是安全上下文，只测回环地址
+> 「加密内核缺失」永远测不出来（本地全绿、装机必炸）。服务与假网关都要监听局域网地址，
+> 见 `tools/browser-verify.mjs` 与 `tools/probe-secure-context.mjs`。
+
+`build-fpk.js` 会拦截装到 NAS 才暴露的问题：CRLF/BOM、可执行权限、启动入口、node PATH、
+版本号三处一致、开发残留进包、`<base href>` 缺失、`lib/api.js` 未收口为 IIFE、`[hidden]` 兜底缺失、
+包内 crypto 与 `shared/` 不一致。
+
+### 10.4 版本与产物规则
+
+- 每次 `node tools/build-fpk.js` 自动递增 `manifest.version`（默认 patch），同步更新 `lib/api.js` 的 `APP_VERSION`；版本号与 Git tag 强绑定，已存在的 tag 直接拒绝复用
+- **NAS 应用版本（当前 1.2.4）与插件版本（当前 1.3.3）独立演进**，允许不同
+- 所有 `.fpk` / 插件 zip 只落 `releases/`，命名 `<appname>_<version>_<platform>_<日期>.fpk`，**只新增不覆盖**
+- 每次构建追加一条 `releases/build-log.json`；版本化产物与构建记录须提交 Git 留档
+- 常用参数：`--bump minor` / `--set-version X.Y.Z` / `--tag` / `--check` / `--no-bump`
+- Docker 镜像用 `bash tools/publish-image.sh` 发布：版本同样从 `manifest.version` 读取，同时打 `:版本` 与 `:latest`，避免镜像 tag 与 fpk 版本漂移；脚本不接触口令，前置条件是本机已 `docker login`
+
+### 10.5 本次验证记录（本地实测，非真机）
+
+| 项目 | 结果 |
+|---|---|
+| 独立模式冒烟 `tools/test-standalone.mjs` | 35 通过 / 0 失败（含伪造 X-Trim 头、跨端口提权、缺口令拒绝启动、限流） |
+| fnOS 原生回归 `tools/smoke-test.mjs` | 39 通过 / 0 失败 |
+| 网关链路 `tools/test-gateway.mjs`（含活体） | 23 通过 / 0 失败 |
+| 加密 / CSV / 无 WebCrypto / shim 单测 | 43 / 36 / 22 / 35 通过，0 失败 |
+| Docker 镜像构建 | 成功：实测拉取官方 `node:22-alpine` 并完成构建（上一轮的 Hub 502 已恢复），产物 `linux/amd64`、非 root、OCI 元数据齐全；构建上下文 268KB |
+| 官方镜像发布 | `kwink/kwinkvault:1.2.4` 与 `:latest` 已推送 Docker Hub 公开仓库，digest `sha256:02ec8568…cf28`；删掉本地镜像后**匿名实拉成功**，拉回 digest 一致、镜像可运行（Node v22.23.4） |
+| 最终镜像容器级安全断言 | 未登录 API 401 / 伪造 `X-Trim-Userid` 401 / 错口令 401 / 设备端口不认 Web 会话 Cookie 401 / 未登录首页返回登录页 / 正确口令 200 且 `Set-Cookie: HttpOnly; SameSite=Lax` —— 6 项全通过 |
+| 宿主 8080 冲突解法 | 本机实测：8080 被另一容器占用时，改用 `-p 18084:8080 -p 39231:39231` 启动成功；health 返回 `v1.2.4`、管理口令登录 200、设备端口仍监听 39231（配对串无需改动） |
+| `docker compose up -d --build` 主路径 | 实测通过：`config` 变量展开正确（`BASE_IMAGE` / `DEVICE_EXTERNAL_PORT` / 端口映射），容器启动后 health 返回 `v1.2.4`，管理口令登录 200 |
+| `docker compose -f docker-compose.hub.yml up -d` | 实测通过：先删除本地 `1.2.4` 镜像，compose 自动从 Docker Hub 拉取；容器 health 返回 `v1.2.4`，管理口令登录 200 |
+| hub Compose 自包含改造（不依赖 `.env`） | 实测通过：项目目录无 `.env`、清空全部相关环境变量后 `config` 展开无 `${}` 残留；直接 `up -d` 容器 `Up (healthy)`，health 返回 `v1.2.4`、占位口令登录 200 且 `Set-Cookie: HttpOnly; SameSite=Lax`、未登录 API 401、设备端口不认 Web 会话 401 |
+| 容器内协议级冒烟 | 13 通过 / 0 失败；容器 `healthy`；`/data/vaults/uid-standalone/vault.json` 正常落盘 |
+| fpk 包内自检 | v1.2.4、`APP_VERSION=1.2.4`、`standalone-auth.js` 与 `login.html` 均打进包内 |
+
 ---
 
-## 七、已知限制
+<a id="limits"></a>
 
-- **主密码 + 恢复码同时丢失 = 数据永久不可恢复**，无后门。
-- 插件默认把 vaultKey 缓存在本机（`chrome.storage.local`），能防网页读取，防不了能读浏览器 profile 的人。设置里可关掉「记住保险库密钥」改为每次手输。
-- Web 端改主密码后，插件若处于「每次输主密码」模式会自动拉取最新 kdf 重试一次，无需手动重连（P0-1 已处理）。
-- Safari 不支持（需 Xcode 转换，不在常规构建范围）；如需见 `docs/safari.md`。
-- TOTP 只支持 SHA-1 / 6 位 / 30 秒 —— 这是绝大多数站点的配置，少数用 SHA-256 或 8 位的会算错。
-- Web 端刷新后 15 分钟内免解锁（`sessionStorage` 缓存 vaultKey）。这是有意的取方便设计，点「锁定」会立即清除；如需更严格可改成每次刷新都要输主密码。
+## 十一、已知限制
+
+- 主密码 + 恢复码同时丢失 = 数据永久不可恢复，无后门
+- 插件默认把 vaultKey 缓存在本机（`chrome.storage.local`），防网页读取，防不了能读浏览器 profile 的人；设置里可关「记住保险库密钥」
+- iframe 登录表单不识别（`all_frames: false`）、Shadow DOM 内的表单识别不到
+- 「一律不」拉黑的站点暂无管理入口，需清插件存储才能恢复
+- Safari 不在常规构建范围（需 Xcode 转换，见 `docs/safari.md`）
+- 官方 Docker Hub 镜像目前仅 `linux/amd64`；ARM 主机（树莓派、部分 ARM NAS）请用 [方式 B](#docker) 从源码构建，服务端代码本身无平台依赖
+- TOTP 只支持 SHA-1 / 6 位 / 30 秒
+- Web 端刷新后 15 分钟内免解锁（点「锁定」立即清除）
+
+<details>
+<summary>后续开发计划（P0 / P1 / P2）</summary>
+
+- **P0 真机实测**：插件全链路（配对 → 填充 → 捕获 → 同步）、多网址、重新授权、查重合并、排序、端口粒度、页内气泡、漏捕获修复、品牌更名迁移、商店与应用中心素材
+- **P1**：安装向导页、密码健康度检查、条目附件、只读分享
+- **P2**：多用户共享保险库、移动端适配、审计日志
+- **技术债**：浏览器验证依赖外置 Playwright，考虑固化进 CI；前端仍是全局脚本命名空间，可迁 ES Module
+
+</details>
 
 ---
 
-## 八、后续开发计划
+## 关于与仓库
 
-按优先级排列，P0 为发布前应处理项。
+| 项目 | 地址 |
+|---|---|
+| 官网 | <https://blog.kwink.cn> |
+| Gitee 主远端（`gitee`） | <https://gitee.com/cool_fashion_palace_2514978304/kwinkvault> |
+| GitCode 镜像（`gitcode`） | <https://gitcode.com/qq_38832318/kwinkvault> |
 
-### P0（发布前）
-- [ ] **插件在真实浏览器实测**：`manifest` 合法 ≠ 能填密码。需跑通「加载 → 配对 → 表单填充 → 凭据捕获（含 1.2.6 起：保存提示为工具栏角标 + 弹窗卡片，不受页面跳转影响；锁定时暂存、解锁后出卡片）→ 多端同步」全链路（`tools/browser-verify.mjs` 已可复用来驱动 Chromium；凭据捕获可用 `tools/login-capture-test.mjs` 本地复现「提交 → 302 跳转」场景）。
-- [ ] **多网址功能实测（1.2.7 / 1.1.5）**：编辑器（插件弹窗 + Web 端）添加多个网址 → 双向同步后两端编辑页都能看到 → 在附加网址的站点上自动填充命中、保存提示判定正确（同账密不重复提示）→ Web 端详情页显示全部网址且可逐条打开 → CSV 导出含全部网址。
-- [ ] **刷新按钮重新授权实测（1.2.7）**：在 NAS 上吊销设备令牌 → 插件右上角显示「同步异常」（悬停可见错误）→ 点 ⟳ → 自动弹出授权窗口 → 授权后恢复同步、状态变绿；用配对码连接的设备（无 gatewayBase）应兜底跳设置页。
-- [ ] **查重合并实测（1.2.8 / 1.1.6）**：制造两条同账密不同网址的条目 → 插件列表「查找重复账密」/ Web 端「查重合并」各跑一次合并 → 保留条目网址归拢、其余删除且修改历史可恢复 → 双端同步后一致；登录捕获在同账密条目存在的新站点应默认「并入该条目」而非新建。
-- [ ] **填充匹配排序实测（1.2.9 / 1.1.7）**：分别用 `example.com` 与 `www.example.com`、`login.example.com` 保存凭据后交叉访问 → 填充面板初始列表应稳定出现当前站凭据且排最前（www/子域变体不再消失或被标「其他站点」，host 不同时副行标注）；插件弹窗列表当前标签页所属站点条目置顶带「本站」标记（需确认新 tabs 权限在商店审核说明中补充）。
-- [ ] **端口粒度匹配实测（1.3.0）**：同一主机不同端口（如 `192.168.1.10:5666` 与 `:80`）分别保存凭据 → 填充面板按「host+端口」精确排序（同端口最前、异端口靠后且副行显示 host:port）→ 保存提示按端口分别触发、互不合并。
-- [ ] **品牌更名迁移实测（1.3.0 / 1.2.0）**：NAS 端卸载旧 fnosvault 应用（先取走 fnosvault/backups 快照或导出备份）→ 安装 kwinkvault 包（启动脚本自动搬迁旧数据目录的 vaults/）→ 解锁验证数据完整 → 旧版导出的密文备份（fnosvault-cipher-backup）可导入 → 插件升级 1.3.0 后配对/解锁态保留（storage 键自动迁移）→ 全部界面无 fnOS Vault 字样（docs 截图除外，待重制）。
-- [ ] 商店上架素材：三端截图 + 文案 + 权限说明（`<all_urls>` 需要理由说明）。
-- [ ] 应用中心展示素材：截图、更新日志、`wizard/README.md` 里补首次使用向导。
+> `manifest` 的 `maintainer_url` / `distributor_url` 与插件 `homepage_url` 统一填官网；
+> 仓库地址只在本节维护。应用中心审核会实际抓取这些地址，占位符或不存在的页面会被拒。
 
-### P1（体验与安全）
-- [ ] 安装向导页：首次打开引导「创建主密码 → 保存恢复码 → 配对插件」。
-- [ ] 密码健康度检查：重复密码、弱密码、长期未改、无 TOTP 的站点。
-- [ ] 保险库条目附件（加密后存 NAS，注意 fnOS 出网/磁盘配额）。
-- [ ] 只读分享：生成一次性只读链接（密文 + 前端解密，注意链接本身的密钥传递方式）。
+专题文档：`docs/用户使用说明.md`、`docs/站长使用说明.md`、`docs/开发说明文档.md`、
+`docs/开发避坑指南.md`、`docs/云端同步技术方案.md`、`docs/safari.md`。
 
-### P2（规模与协作）
-- [ ] 多用户共享保险库（当前按 `X-Trim-Userid` 严格隔离）。
-- [ ] 移动端访问优化（当前 H5 布局在窄屏可用但未专门适配）。
-- [ ] 审计日志：记录设备配对/吊销、保险库导出等敏感操作。
+---
 
-### 技术债
-- [ ] `tools/*` 的浏览器验证依赖外置 Playwright，考虑在 CI 里固化。
-- [ ] 前端仍是「全局脚本 + `window.*` 命名空间」，可迁移到 ES Module（能从根本上消除全局撞名这类问题；但那会让 `file://` 直开失效，需权衡）。
+<div align="center">
 
+KwinkVault · NAS 只存密文，主密码永不上传
+
+</div>

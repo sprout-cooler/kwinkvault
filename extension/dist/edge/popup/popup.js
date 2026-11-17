@@ -43,8 +43,9 @@ function setStatus(st) {
     text = "未连接";
     cls = "off";
   } else if (!st.unlocked) {
-    text = "已锁定";
-    cls = "off";
+    // 锁定但同步有错误也要可见，否则授权失效在锁定状态下毫无察觉
+    text = st.lastError ? "同步异常" : "已锁定";
+    cls = st.lastError ? "bad" : "off";
   } else {
     text = `已解锁 · ${st.itemCount} 条`;
     if (st.lastError) {
@@ -54,6 +55,12 @@ function setStatus(st) {
   }
   statusEl.textContent = text;
   statusEl.className = "status " + cls;
+  // 悬停可见详情：上次同步时间 / 最近错误
+  statusEl.title = st.lastError
+    ? "最近错误：" + st.lastError
+    : st.lastSyncAt
+      ? "上次同步：" + String(st.lastSyncAt).replace("T", " ").slice(0, 19)
+      : "尚未同步";
 }
 
 /* ---------- 视图 ---------- */
@@ -68,9 +75,14 @@ function renderConnect() {
   $("#go-opt").addEventListener("click", () => ExtApi.openOptionsPage());
 }
 
-function renderLocked(st) {
+function renderLocked(st, pending) {
   view.innerHTML = `
     <p class="hint">NAS 地址：${esc(st.config.nasOrigin || "未设置")}</p>
+    ${
+      pending
+        ? '<p class="hint save-hint">有一份刚登录的账号密码待保存，解锁后即可处理。</p>'
+        : ""
+    }
     <label>主密码</label>
     <input type="password" id="pw" autocomplete="current-password" />
     <button class="btn" id="un">解锁</button>
@@ -108,21 +120,38 @@ function renderLocked(st) {
   }
 }
 
-function renderVault(st) {
+function renderVault(st, pending) {
   view.innerHTML = `
+    <div id="save-slot"></div>
     <div class="searchrow"><input type="search" id="q" placeholder="搜索标题 / 用户名 / 网址…" autocomplete="off" /></div>
     <div id="list"></div>
     <div class="meta" id="meta"></div>`;
+
+  // 待保存登录信息卡片（1.2.6：保存提示从页面 DOM 迁到弹窗，不受页面跳转影响）
+  if (pending) renderPendingSaveCard(pending);
+  else {
+    const slot = document.getElementById("save-slot");
+    if (slot) slot.innerHTML = "";
+  }
 
   const list = $("#list");
   const q = $("#q");
 
   async function draw() {
     if (totpTimer) clearInterval(totpTimer); // 列表重绘时停掉上一个倒计时，避免定时器泄漏
-    const r = await send({ type: "SEARCH", query: q.value });
+    // pageUrl：后台按「同注册域」给本站条目置顶（1.2.9），没有就退化为普通排序
+    const r = await send({ type: "SEARCH", query: q.value, pageUrl: PAGE_URL });
     list.innerHTML = "";
-    // 收藏置顶（搜索结果上限 100 条内排序）
-    lastResults = (r.items || []).slice().sort((a, b) => Number(!!b.favorite) - Number(!!a.favorite));
+    // 本站置顶 → 同端口更靠前 → 收藏置顶（后台已按此排序；这里稳定重排兼容
+    // pageUrl 拿不到的情况）
+    lastResults = (r.items || [])
+      .slice()
+      .sort(
+        (a, b) =>
+          (b.sameSite ? 1 : 0) - (a.sameSite ? 1 : 0) ||
+          (b.samePort ? 1 : 0) - (a.samePort ? 1 : 0) ||
+          Number(!!b.favorite) - Number(!!a.favorite),
+      );
     if (!r.items || !r.items.length) {
       list.innerHTML = q.value
         ? `<p class="hint center">没有匹配「${esc(q.value)}」的记录</p>`
@@ -144,7 +173,9 @@ function renderVault(st) {
         </div>`;
       el.querySelector(".t").innerHTML =
         (it.favorite ? '<span class="star">★</span>' : "") +
-        esc(it.title || "(无标题)") + (it.hasTotp ? '<span class="badge">TOTP</span>' : "");
+        esc(it.title || "(无标题)") +
+        (it.sameSite ? '<span class="badge site">本站</span>' : "") +
+        (it.hasTotp ? '<span class="badge">TOTP</span>' : "");
       el.querySelector(".u").textContent = it.username || it.url || "";
       el.addEventListener("click", (ev) => {
         if (ev.target.tagName === "BUTTON") return;
@@ -272,7 +303,7 @@ async function fillCurrent(item) {
   if (!tab || !tab.id) return;
   try {
     await ExtApi.raw.tabs.sendMessage(tab.id, {
-      type: "FNOSVAULT_FILL",
+      type: "KWINKVAULT_FILL",
       username: d.item.username,
       password: d.item.password,
       url: d.item.url,
@@ -283,7 +314,187 @@ async function fillCurrent(item) {
   }
 }
 
+/**
+ * 「保存登录信息？」卡片（1.2.6 引入 / 1.2.8 完善并入）。
+ * 数据来自后台暂存的待保存快照（content script 在登录动作瞬间同步上报）。
+ * 提示 UI 完全存在于插件进程内：页面刷新/跳转/关闭都不影响，工具栏角标
+ * 提示用户点开弹窗处理。
+ * 1.2.8：检测到「同用户名+同密码」的既有条目时，默认动作变为「并入该条目」
+ * （网址加进它的多网址列表），避免产生重复条目；仍可「另存新条目」。
+ */
+function renderPendingSaveCard(pending) {
+  const slot = document.getElementById("save-slot");
+  if (!slot) return;
+  const s = pending.save || {};
+  const dup = pending.sameCred || null;
+  const isUpdate = !!pending.isUpdate; // 同站同账号密码不同（改密场景）→「更新登录信息？」
+  let origin = "";
+  try {
+    origin = new URL(s.url).origin;
+  } catch (e) {
+    origin = s.url || "";
+  }
+  const yesLabel = dup ? "另存新条目" : isUpdate ? "更新" : "保存";
+  slot.innerHTML = `
+    <div class="save-card">
+      <div class="save-t">${dup ? "登录信息与已有条目相同" : isUpdate ? "更新登录信息？" : "保存登录信息？"}</div>
+      <div class="save-u">${esc(s.username || "(空用户名)")} @ ${esc(origin)}</div>
+      ${
+        dup
+          ? `<div class="save-dup">已有条目「${esc(dup.title || "(无标题)")}」使用了相同的账号密码。<br>「并入」会把本站网址加进该条目统一管理，不新建记录。</div>
+      <div class="save-btns">
+        <button class="btn" id="sv-merge" type="button">并入该条目</button>
+        <button class="ghost" id="sv-yes" type="button">${yesLabel}</button>
+      </div>
+      <button class="ed-mini save-ignore" id="sv-no" type="button">忽略</button>
+      <button class="ed-mini save-ignore" id="sv-never" type="button">一律不（本站不再提示）</button>`
+          : `<div class="save-btns">
+        <button class="btn" id="sv-yes" type="button">${yesLabel}</button>
+        <button class="ghost" id="sv-no" type="button">忽略</button>
+        <button class="ghost" id="sv-never" type="button">一律不</button>
+      </div>`
+      }
+      <div class="err" id="sv-err"></div>
+    </div>`;
+  const saveNew = async () => {
+    const btn = $("#sv-yes");
+    btn.disabled = true;
+    btn.textContent = "保存中…";
+    const r = await send({
+      type: "SAVE_CREDENTIAL",
+      url: s.url,
+      username: s.username,
+      password: s.password,
+      title: s.title,
+    });
+    if (r && r.error) {
+      // 保留卡片可重试（例如同步冲突时点一次同步再试）
+      $("#sv-err").textContent = "保存失败：" + r.error;
+      btn.disabled = false;
+      btn.textContent = yesLabel;
+      return;
+    }
+    flash(r && r.updated ? "已更新该站点的登录信息" : "已保存到保险库");
+    slot.innerHTML = "";
+    boot(); // 刷新条目计数与列表
+  };
+  $("#sv-yes").addEventListener("click", saveNew);
+  if (dup) {
+    $("#sv-merge").addEventListener("click", async () => {
+      const btn = $("#sv-merge");
+      btn.disabled = true;
+      btn.textContent = "并入中…";
+      const r = await send({
+        type: "SAVE_CREDENTIAL",
+        url: s.url,
+        username: s.username,
+        password: s.password,
+        title: s.title,
+        mergeInto: dup.id,
+      });
+      if (r && r.error) {
+        $("#sv-err").textContent = "并入失败：" + r.error;
+        btn.disabled = false;
+        btn.textContent = "并入该条目";
+        return;
+      }
+      flash(r && r.added === false ? "该站点已在条目网址中，无需并入" : `已并入「${dup.title || "已有条目"}」的网址列表`);
+      slot.innerHTML = "";
+      boot();
+    });
+  }
+  $("#sv-no").addEventListener("click", async () => {
+    await send({ type: "RESOLVE_PENDING_SAVE" });
+    slot.innerHTML = "";
+  });
+  // 「一律不」：站点（host+端口）拉黑，之后的登录捕获不再提示（1.3.1）
+  const neverBtn = $("#sv-never");
+  if (neverBtn) {
+    neverBtn.addEventListener("click", async () => {
+      await send({ type: "RESOLVE_PENDING_SAVE", block: true });
+      slot.innerHTML = "";
+    });
+  }
+}
+
 /* ---------- 新建 / 编辑 / 历史（1.2.4） ---------- */
+
+/**
+ * 查重合并视图（1.2.8）：列出「用户名+密码完全相同」的条目组，
+ * 一键把所有网址归拢进保留条目并删除其余成员。
+ */
+async function renderMerge() {
+  view.innerHTML = `
+    <h3 class="ed-title">重复账密合并</h3>
+    <p class="hint">用户名和密码完全相同的条目归为一组；合并后所有网址并入保留的那条（最早创建的），其余条目删除（内容会先进各自的修改历史，可恢复）。</p>
+    <div id="dup-list"><p class="hint center">检查中…</p></div>
+    <button class="ghost" id="d-back">返回</button>`;
+  $("#d-back").addEventListener("click", boot);
+
+  const r = await send({ type: "FIND_DUPLICATES" });
+  const box = $("#dup-list");
+  if (!r || r.error || r.locked) {
+    box.innerHTML = `<p class="err center">读取失败${r && r.error ? "：" + esc(r.error) : "，请解锁后重试"}</p>`;
+    return;
+  }
+  const groups = r.groups || [];
+  if (!groups.length) {
+    box.innerHTML = `<p class="hint center">✅ 没有发现重复账密。<br>（只有用户名和密码都完全相同的条目才会归为一组）</p>`;
+    return;
+  }
+  box.innerHTML = "";
+  for (const g of groups) {
+    const card = document.createElement("div");
+    card.className = "save-card";
+    const head = document.createElement("div");
+    head.className = "save-t";
+    head.textContent = `${g[0].username || "(空用户名)"} · ${g.length} 条重复`;
+    card.appendChild(head);
+    for (const m of g) {
+      const line = document.createElement("div");
+      line.className = "save-u";
+      let host = "";
+      try {
+        host = m.url ? new URL(m.url).hostname : "";
+      } catch (e) {
+        host = "";
+      }
+      line.textContent =
+        `${m.favorite ? "★ " : ""}${m.title || "(无标题)"}${host ? " · " + host : ""}` +
+        `${(m.urls || []).length ? " · +" + m.urls.length + " 网址" : ""}${m.hasTotp ? " · TOTP" : ""}`;
+      card.appendChild(line);
+    }
+    const btns = document.createElement("div");
+    btns.className = "save-btns";
+    const go = document.createElement("button");
+    go.className = "btn";
+    go.type = "button";
+    go.textContent = "合并为一条";
+    go.addEventListener("click", async () => {
+      const keepTitle = g[0].title || "(无标题)";
+      if (
+        !confirm(
+          `将把 ${g.length} 条合并为一条：网址全部并入保留条目，其余 ${g.length - 1} 条删除（可在其修改历史中恢复）。确定合并？`,
+        )
+      )
+        return;
+      go.disabled = true;
+      go.textContent = "合并中…";
+      const rr = await send({ type: "MERGE_GROUP", ids: g.map((m) => m.id) });
+      if (rr && rr.error) {
+        alert("合并失败：" + rr.error);
+        go.disabled = false;
+        go.textContent = "合并为一条";
+        return;
+      }
+      flash(`已合并 ${g.length} 条为一条（保留「${keepTitle}」）`);
+      renderMerge(); // 重新查重：本组消失，其他组仍在
+    });
+    btns.appendChild(go);
+    card.appendChild(btns);
+    box.appendChild(card);
+  }
+}
 
 function fmtTime(iso) {
   return iso ? String(iso).replace("T", " ").slice(0, 19) : "";
@@ -334,6 +545,9 @@ async function renderEditor(id) {
       <button class="ed-mini" id="e-gen" type="button">生成</button>
     </div>
     <label>网址</label><input id="e-url" placeholder="https://example.com" value="${esc(p.url || "")}" />
+    <div id="e-urls"></div>
+    <button class="ghost" id="e-addurl" style="margin-top:0">＋ 添加网址</button>
+    <div class="hint" style="margin-top:4px">同一账密适用于多个站点时可添加多个网址，自动填充与保存提示都会按这些网址匹配。</div>
     <label>动态口令密钥（TOTP）</label>
     <input id="e-totp" autocomplete="off" placeholder="JBSWY3DPEHPK3PXP 或粘贴 otpauth:// 链接" value="${esc(p.totp || "")}" />
     <div class="hint" id="e-totp-hint">可粘贴二维码内容 otpauth://totp/…，会自动提取密钥</div>
@@ -349,6 +563,36 @@ async function renderEditor(id) {
     <div class="err" id="e-err"></div>`;
 
   const custom = [...(p.custom || [])];
+  // 附加网址（1.2.7）：与主网址一起构成该条目的全部可匹配站点
+  const extraUrls = [...(Array.isArray(p.urls) ? p.urls : [])];
+  const renderUrls = () => {
+    const box = $("#e-urls");
+    box.innerHTML = extraUrls
+      .map(
+        (u, i) => `<div class="ed-passrow">
+          <input data-eu="${i}" placeholder="https://example.com" value="${esc(u || "")}" style="flex:1" />
+          <button class="ed-mini" data-eux="${i}" type="button">移除</button>
+        </div>`,
+      )
+      .join("");
+    box.querySelectorAll("[data-eu]").forEach((el) =>
+      el.addEventListener("input", () => (extraUrls[Number(el.dataset.eu)] = el.value)),
+    );
+    box.querySelectorAll("[data-eux]").forEach((el) =>
+      el.addEventListener("click", () => {
+        extraUrls.splice(Number(el.dataset.eux), 1);
+        renderUrls();
+      }),
+    );
+  };
+  renderUrls();
+  $("#e-addurl").addEventListener("click", () => {
+    extraUrls.push("");
+    renderUrls();
+    // 聚焦刚添加的输入框，省一次点击
+    const inputs = document.querySelectorAll("#e-urls [data-eu]");
+    if (inputs.length) inputs[inputs.length - 1].focus();
+  });
   const renderCustom = () => {
     const box = $("#e-custom");
     box.innerHTML = custom
@@ -379,6 +623,7 @@ async function renderEditor(id) {
   const snapshot = () =>
     JSON.stringify([
       $("#e-title").value, $("#e-user").value, $("#e-pass").value, $("#e-url").value,
+      ...extraUrls,
       $("#e-totp").value, $("#e-notes").value, $("#e-fav").checked,
       custom.map((c) => [c.name, c.value]),
     ]);
@@ -425,15 +670,19 @@ async function renderEditor(id) {
     const btn = $("#e-save");
     const errEl = $("#e-err");
     errEl.textContent = "";
-    let url = $("#e-url").value.trim();
-    // 非阻断式网址规范化：有内容但没协议头时补 https://，避免填了 example.com 却匹配不到站点
-    if (url && !/^[a-z][a-z0-9+.-]*:\/\//i.test(url)) url = "https://" + url;
+    // 收集主网址 + 附加网址（1.2.7）：逐个规范化（补协议头）、去空、去重；
+    // 第一个作为主网址 url，其余进 urls 数组，旧版本客户端会自动忽略 urls
+    const allUrls = [$("#e-url").value.trim(), ...extraUrls.map((u) => String(u || "").trim())]
+      .filter(Boolean)
+      .map((u) => (/^[a-z][a-z0-9+.-]*:\/\//i.test(u) ? u : "https://" + u))
+      .filter((u, i, arr) => arr.indexOf(u) === i);
     const payload = {
       v: 1,
       title: $("#e-title").value.trim() || "未命名",
       username: $("#e-user").value,
       password: $("#e-pass").value,
-      url,
+      url: allUrls[0] || "",
+      urls: allUrls.slice(1),
       notes: $("#e-notes").value,
       totp: $("#e-totp").value.replace(/[\s-]/g, "").toUpperCase(),
       custom: custom.filter((c) => c.name || c.value),
@@ -516,7 +765,7 @@ async function renderHistory(id) {
         detail.className = "hist-detail";
         detail.textContent =
           `标题：${p.title || ""}\n用户名：${p.username || ""}\n密码：${p.password || ""}\n` +
-          `网址：${p.url || ""}\nTOTP：${p.totp || ""}\n备注：${p.notes || ""}` +
+          `网址：${[p.url, ...(Array.isArray(p.urls) ? p.urls : [])].filter(Boolean).join("\n     ")}\nTOTP：${p.totp || ""}\n备注：${p.notes || ""}` +
           (p.custom && p.custom.length ? "\n" + p.custom.map((c) => `${c.name || "字段"}：${c.value || ""}`).join("\n") : "");
         body.appendChild(detail);
       });
@@ -541,6 +790,20 @@ async function renderHistory(id) {
 
 /* ---------- 启动 ---------- */
 
+/*
+ * 当前活动标签页的 URL（1.2.9）：用于列表「本站置顶」。
+ * 需要 tabs 权限；拿不到（权限异常/无活动标签页）时退化为原排序，不影响使用。
+ */
+let PAGE_URL = "";
+async function currentPageUrl() {
+  try {
+    const tabs = await ExtApi.raw.tabs.query({ active: true, currentWindow: true });
+    return (tabs && tabs[0] && tabs[0].url) || "";
+  } catch (e) {
+    return "";
+  }
+}
+
 async function boot() {
   const st = await send({ type: "STATUS" });
   if (!st || st.error) {
@@ -549,10 +812,17 @@ async function boot() {
   }
   S = st;
   setStatus(st);
+  // 右上角「查重」入口只在保险库已解锁时显示（1.3.2 自列表底部上移固定到头部）
+  document.getElementById("f-dup").hidden = !(st.configured && st.unlocked);
+  PAGE_URL = await currentPageUrl();
+
+  // 待保存登录信息快照（popup 查询不带 tabId → 任意标签页的快照都能取到）
+  const pending = st.configured ? await send({ type: "GET_PENDING_SAVE" }) : null;
+  const hasPending = pending && pending.found && pending.save ? pending : null;
 
   if (!st.configured) renderConnect();
-  else if (!st.unlocked) renderLocked(st);
-  else renderVault(st);
+  else if (!st.unlocked) renderLocked(st, hasPending);
+  else renderVault(st, hasPending);
 }
 
 document.getElementById("f-sync").addEventListener("click", async (e) => {
@@ -562,6 +832,42 @@ document.getElementById("f-sync").addEventListener("click", async (e) => {
   if (r && r.error) statusEl.textContent = r.error;
   boot();
 });
+/*
+ * 右上角「查重」（1.3.2）：查重合并入口自列表底部上移，固定在头部右上角，
+ * 与 ⟳ 同组；仅在保险库已解锁时显示（boot() 里控制 hidden）。
+ * 合并视图中再次点击等于重新查重（本组已合并的会消失，其他组保留），无副作用。
+ */
+document.getElementById("f-dup").addEventListener("click", () => {
+  if (!S || !S.configured || !S.unlocked) return;
+  renderMerge();
+});
+
+/*
+ * 右上角 ⟳（1.2.7）：验证令牌并同步；令牌失效（如 NAS 上吊销/过期）时后台会
+ * 自动弹出 grant.html 授权窗口，重新授权后恢复同步。授权窗口弹出后本弹窗可能
+ * 因失焦关闭——修复在后台继续完成，重新打开弹窗即可看到恢复后的状态。
+ */
+document.getElementById("f-refresh").addEventListener("click", async () => {
+  const btn = document.getElementById("f-refresh");
+  btn.disabled = true;
+  btn.textContent = "…";
+  statusEl.textContent = "检查中…";
+  const r = await send({ type: "REPAIR_SYNC" });
+  btn.disabled = false;
+  btn.textContent = "⟳";
+  if (r && r.needsOptions) {
+    // 当初用配对码连接（没有授权页地址）：去设置页手动重新配对
+    flash("令牌已失效，请到设置页重新配对或授权");
+    ExtApi.openOptionsPage();
+    return;
+  }
+  if (r && r.error) {
+    flash((r.reauthorized ? "已重新授权，但同步失败：" : "刷新失败：") + r.error, true);
+  } else if (r && r.ok) {
+    flash(r.reauthorized ? "✅ 已重新授权，同步已恢复" : "✅ 同步完成，状态已刷新");
+  }
+  boot();
+});
 document.getElementById("f-add").addEventListener("click", () => {
   if (S && S.unlocked) renderEditor(null);
   else boot();
@@ -569,7 +875,7 @@ document.getElementById("f-add").addEventListener("click", () => {
 document.getElementById("f-open").addEventListener("click", async () => {
   const st = await send({ type: "STATUS" });
   const base = (st && st.config && st.config.nasOrigin) || "";
-  const app = (st && st.config && st.config.appPath) || "/app/fnosvault";
+  const app = (st && st.config && st.config.appPath) || "/app/kwinkvault";
   if (base) window.open(base + app, "_blank");
 });
 document.getElementById("f-opt").addEventListener("click", () => ExtApi.openOptionsPage());

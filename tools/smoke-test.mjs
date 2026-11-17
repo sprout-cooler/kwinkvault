@@ -1,10 +1,10 @@
 /**
  * 端到端冒烟测试：直接对本地服务跑完整业务流。
  * 用法：node tools/smoke-test.mjs [baseUrl]
- * 默认 baseUrl = http://127.0.0.1:8787/app/fnosvault
+ * 默认 baseUrl = http://127.0.0.1:8787/app/kwinkvault
  */
 
-const BASE = process.argv[2] || "http://127.0.0.1:8787/app/fnosvault";
+const BASE = process.argv[2] || "http://127.0.0.1:8787/app/kwinkvault";
 const UID = "1000";
 const GW = {
   "X-Trim-Userid": UID,

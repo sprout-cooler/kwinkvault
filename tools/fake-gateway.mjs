@@ -2,8 +2,8 @@
  * 本地模拟飞牛统一网关（开发/排查用）。
  *
  * 为什么需要它：
- *   本应用的服务端同时接受 `/app/fnosvault/xxx` 和 `/xxx` 两种路径，所以在本地直连
- *   `http://127.0.0.1:8787/app/fnosvault` 时，页面里写错的相对路径（如 `styles.css`
+ *   本应用的服务端同时接受 `/app/kwinkvault/xxx` 和 `/xxx` 两种路径，所以在本地直连
+ *   `http://127.0.0.1:8787/app/kwinkvault` 时，页面里写错的相对路径（如 `styles.css`
  *   被解析成 `/styles.css`）依然能返回 200 —— 问题被掩盖，直到装到真机上才炸。
  *
  *   真实飞牛只把 `gatewayPrefix`（`/app/{appname}`）下的请求转发给应用，其余全部由
@@ -11,12 +11,12 @@
  *   于是「本地能跑、上机白屏」这类问题在本地就能暴露。
  *
  * 用法：
- *   node tools/fake-gateway.mjs                       # 8899 -> 127.0.0.1:8787, 前缀 /app/fnosvault
- *   node tools/fake-gateway.mjs --port=9000 --upstream=127.0.0.1:8787 --prefix=/app/fnosvault
- *   然后浏览器打开 http://127.0.0.1:8899/app/fnosvault
+ *   node tools/fake-gateway.mjs                       # 8899 -> 127.0.0.1:8787, 前缀 /app/kwinkvault
+ *   node tools/fake-gateway.mjs --port=9000 --upstream=127.0.0.1:8787 --prefix=/app/kwinkvault
+ *   然后浏览器打开 http://127.0.0.1:8899/app/kwinkvault
  *
- *   ⚠️ Windows Git Bash 用户：必须加 MSYS_NO_PATHCONV=1，否则 `/app/fnosvault` 这类值
- *   会被 MSYS 当成 POSIX 路径改写成 `C:/.../Git/app/fnosvault`（与 server.js 踩过的是同一个坑）：
+ *   ⚠️ Windows Git Bash 用户：必须加 MSYS_NO_PATHCONV=1，否则 `/app/kwinkvault` 这类值
+ *   会被 MSYS 当成 POSIX 路径改写成 `C:/.../Git/app/kwinkvault`（与 server.js 踩过的是同一个坑）：
  *     MSYS_NO_PATHCONV=1 node tools/fake-gateway.mjs
  *   脚本内部也做了兜底清洗，改写值会被识别并回退为默认前缀。
  *
@@ -38,11 +38,11 @@ function arg(name, fallback) {
 function defaultAppname() {
   try {
     const here = path.dirname(fileURLToPath(import.meta.url));
-    const manifest = fs.readFileSync(path.join(here, "..", "fnosvault", "manifest"), "utf8");
+    const manifest = fs.readFileSync(path.join(here, "..", "kwinkvault", "manifest"), "utf8");
     const m = manifest.match(/^\s*appname\s*=\s*(\S+)/m);
-    return m ? m[1] : "fnosvault";
+    return m ? m[1] : "kwinkvault";
   } catch (e) {
-    return "fnosvault";
+    return "kwinkvault";
   }
 }
 
@@ -72,7 +72,7 @@ const ISADMIN = arg("isadmin", "true");
  * 要复现飞牛桌面（HTTP + 局域网 IP）的真实环境，必须让服务监听在局域网 IP 上：
  *   node tools/fake-gateway.mjs --host=0.0.0.0
  *   node tools/server ... --host=0.0.0.0
- * 然后浏览器访问 http://<本机局域网IP>:8899/app/fnosvault
+ * 然后浏览器访问 http://<本机局域网IP>:8899/app/kwinkvault
  * 此时 isSecureContext=false、crypto.subtle=undefined，才与真机一致。
  */
 const LISTEN_HOST = arg("host", "127.0.0.1");
@@ -130,7 +130,7 @@ const server = http.createServer((req, res) => {
   req.pipe(proxied);
 });
 
-// WebSocket 升级请求同样转发（本应用用 /app/fnosvault/api/ws 推送变更）
+// WebSocket 升级请求同样转发（本应用用 /app/kwinkvault/api/ws 推送变更）
 server.on("upgrade", (req, socket, head) => {
   const pathname = (req.url || "/").split("?")[0];
   if (!inPrefix(pathname)) {

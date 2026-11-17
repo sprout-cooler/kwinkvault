@@ -14,10 +14,10 @@
 
 ```bash
 xcrun safari-web-extension-converter \
-  /path/to/fnos-vault/extension/dist/safari \
-  --project-location /path/to/fnos-vault/extension/dist/safari-xcode \
-  --app-name "fnOS Vault" \
-  --bundle-identifier com.example.fnosvault.extension \
+  /path/to/kwink-vault/extension/dist/safari \
+  --project-location /path/to/kwink-vault/extension/dist/safari-xcode \
+  --app-name "KwinkVault" \
+  --bundle-identifier com.example.kwinkvault.extension \
   --macos-only
 ```
 
@@ -27,7 +27,7 @@ xcrun safari-web-extension-converter \
 
 | 项 | 要求 | 不做的后果 |
 |---|---|---|
-| Bundle Identifier | 两个 target 都要改成自己的，且前缀一致（App: `com.you.fnosvault`，Extension: `com.you.fnosvault.extension`） | 签名失败或安装后不出现在 Safari |
+| Bundle Identifier | 两个 target 都要改成自己的，且前缀一致（App: `com.you.kwinkvault`，Extension: `com.you.kwinkvault.extension`） | 签名失败或安装后不出现在 Safari |
 | Signing | 两个 target 各自选 Team | 无法编译到真机 |
 | Deployment Target | 建议 macOS 11.0+（Web Extension 最低要求） | 低版本系统装不上 |
 | 沙盒 | 宿主 App target 勾选 **Outgoing Connections (Client)** | 连不上 NAS |
@@ -36,7 +36,7 @@ xcrun safari-web-extension-converter \
 
 Xcode 里选宿主 App 的 scheme → Run。首次运行后：
 
-Safari → 设置 → 扩展 → 勾选「fnOS Vault」。
+Safari → 设置 → 扩展 → 勾选「KwinkVault」。
 
 ### 4. 分发
 

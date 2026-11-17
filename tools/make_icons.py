@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-生成 fnOS Vault 的图标（应用包 ICON / 入口图标 / 浏览器插件图标）。
+生成 KwinkVault 的图标（应用包 ICON / 入口图标 / 浏览器插件图标）。
 
 纯标准库实现（zlib + struct 手写 PNG 编码器 + 4x 超采样光栅化），
 不依赖 Pillow，任何 Python 3 环境都能跑。
@@ -130,10 +130,10 @@ def render(size: int):
 def main():
     cache = {}
     targets = [
-        (os.path.join(ROOT, "fnosvault", "ICON.PNG"), 72),
-        (os.path.join(ROOT, "fnosvault", "ICON_256.PNG"), 256),
-        (os.path.join(ROOT, "fnosvault", "app", "ui", "images", "icon_64.png"), 64),
-        (os.path.join(ROOT, "fnosvault", "app", "ui", "images", "icon_256.png"), 256),
+        (os.path.join(ROOT, "kwinkvault", "ICON.PNG"), 72),
+        (os.path.join(ROOT, "kwinkvault", "ICON_256.PNG"), 256),
+        (os.path.join(ROOT, "kwinkvault", "app", "ui", "images", "icon_64.png"), 64),
+        (os.path.join(ROOT, "kwinkvault", "app", "ui", "images", "icon_256.png"), 256),
         (os.path.join(ROOT, "extension", "icons", "icon-16.png"), 16),
         (os.path.join(ROOT, "extension", "icons", "icon-32.png"), 32),
         (os.path.join(ROOT, "extension", "icons", "icon-48.png"), 48),

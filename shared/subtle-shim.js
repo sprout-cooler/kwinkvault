@@ -8,7 +8,7 @@
  *   - http://localhost / 127.0.0.1 → 有（回环地址被视为可信来源）
  *   - http://192.168.x.x（普通 HTTP，NAS 局域网访问）→ 【没有】
  *
- * 飞牛桌面用 iframe 打开本应用，入口是 `http://<NAS-IP>:5666/app/fnosvault`，
+ * 飞牛桌面用 iframe 打开本应用，入口是 `http://<NAS-IP>:5666/app/kwinkvault`，
  * 既不是 HTTPS 也不是回环地址 —— 于是 `crypto.subtle === undefined`。
  * 本项目的密钥派生（PBKDF2）是第一个碰它的地方，所以现象是：
  *   页面一切正常，一按「创建保险库」就抛

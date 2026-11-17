@@ -1,0 +1,43 @@
+name: kwinkvault
+
+services:
+  vault:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        # 拉不到 Docker Hub 时，在 .env 设 BASE_IMAGE=<国内镜像站>/library/node:22-alpine
+        BASE_IMAGE: "${BASE_IMAGE:-node:22-alpine}"
+    image: kwinkvault:local
+    container_name: kwinkvault
+    restart: unless-stopped
+
+    ports:
+      # Web 管理界面 / 插件设备直连端口。两者都必须对浏览器可达。
+      - "${WEB_PORT:-8080}:8080"
+      - "${DEVICE_PORT:-39231}:39231"
+
+    environment:
+      # 独立模式：管理口令登录 Web 界面；X-Trim-* 头一律不采信
+      VAULT_STANDALONE: "1"
+      # 必填。想用哈希替代明文，把下面一行换成：
+      #   VAULT_ADMIN_PASSWORD_HASH: "${VAULT_ADMIN_PASSWORD_HASH:?请设置口令的 sha256 十六进制}"
+      VAULT_ADMIN_PASSWORD: "${VAULT_ADMIN_PASSWORD:?请先在 .env 中设置 VAULT_ADMIN_PASSWORD}"
+      VAULT_SESSION_TTL_HOURS: "${VAULT_SESSION_TTL_HOURS:-12}"
+      # 经 HTTPS 反向代理对外服务时设为 1（给会话 Cookie 加 Secure）
+      VAULT_COOKIE_SECURE: "${VAULT_COOKIE_SECURE:-0}"
+
+      # 容器内监听固定端口；宿主端口由上面 ports 映射
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      DEVICE_HOST: "0.0.0.0"
+      DEVICE_PORT: "39231"
+      # 宿主映射端口与容器端口不同时，用它生成正确的插件「一键配对串」
+      DEVICE_EXTERNAL_PORT: "${DEVICE_PORT:-39231}"
+      GATEWAY_PREFIX: "none"
+      VAULT_DATA_DIR: "/data/vaults"
+      BACKUP_DIR: "/data/backups"
+
+    volumes:
+      # 只存密文：vaults/ 保险库与设备表，backups/ 每日密文快照
+      - ./data:/data

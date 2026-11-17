@@ -10,7 +10,7 @@
  *   dist/chrome/     Chrome（MV3 service worker）
  *   dist/edge/       Edge（基于 Chromium，MV3 与 Chrome 同构 + Edge 商店差异字段）
  *   dist/firefox/    Firefox（MV3 background.scripts + gecko id）
- *   dist/fnosvault-<target>-<version>.zip   可直接上传商店的包
+ *   dist/kwinkvault-<target>-<version>.zip   可直接上传商店的包
  *
  * 结构约定：
  *   src/manifest.base.json   公共字段
@@ -198,7 +198,7 @@ function verifyZip(file) {
 
 function pack(target, manifest) {
   const outDir = path.join(DIST, target);
-  const base = `fnosvault-${ZIP_NAME[target]}`;
+  const base = `kwinkvault-${ZIP_NAME[target]}`;
   const outFile = path.join(DIST, `${base}-${manifest.version}.zip`);
 
   // 清掉同目标的旧版本 zip：改了 version 后目录里会同时留着 1.0.0 与 1.0.1，

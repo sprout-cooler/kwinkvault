@@ -2,7 +2,7 @@
  * 非安全上下文（无 WebCrypto）回归测试。
  *
  * 背景：本项目的真实运行环境是**没有 crypto.subtle 的**。
- *   飞牛桌面用 iframe 打开应用，入口 http://<NAS-IP>:5666/app/fnosvault
+ *   飞牛桌面用 iframe 打开应用，入口 http://<NAS-IP>:5666/app/kwinkvault
  *   既非 HTTPS 也非回环地址 → isSecureContext=false → crypto.subtle=undefined
  *   连 crypto.randomUUID 也没有。
  *

@@ -100,7 +100,7 @@ function renderUnlockBox(st) {
 
 /**
  * 解析配对输入：
- *  - 一键配对串：fnosvault://pair?base=http%3A%2F%2F192.168.1.10%3A39231&code=XXXX-XXXX-XXXX
+ *  - 一键配对串：kwinkvault://pair?base=http%3A%2F%2F192.168.1.10%3A39231&code=XXXX-XXXX-XXXX
  *    （Web 端「复制配对串」生成；base 是插件直连地址，不含 /app 前缀）
  *  - 纯配对码：XXXX-XXXX-XXXX（地址取手动填写的字段）
  * @returns {{code:string, base?:string}|null}
@@ -108,7 +108,7 @@ function renderUnlockBox(st) {
 function parsePairInput(raw) {
   const s = String(raw || "").trim();
   if (!s) return null;
-  if (/^fnosvault:\/\//i.test(s)) {
+  if (/^kwinkvault:\/\//i.test(s)) {
     try {
       const u = new URL(s);
       const base = u.searchParams.get("base") || "";
@@ -138,7 +138,7 @@ function platformName() {
   return "chrome";
 }
 
-/** 把用户输入的 NAS 网页地址归一化成「网关应用基地址」，如 http://192.168.1.10/app/fnosvault */
+/** 把用户输入的 NAS 网页地址归一化成「网关应用基地址」，如 http://192.168.1.10/app/kwinkvault */
 function normalizeGatewayBase(raw) {
   let s = String(raw || "").trim();
   if (!s) return null;
@@ -151,7 +151,7 @@ function normalizeGatewayBase(raw) {
   }
   const p = u.pathname.replace(/\/+$/, "");
   // 只给了 origin：补应用前缀；已带 /app/<name> 或自定义路径则原样使用
-  const appPath = p === "" ? "/app/fnosvault" : p;
+  const appPath = p === "" ? "/app/kwinkvault" : p;
   return { origin: u.origin, proto: u.protocol, host: u.hostname, appBase: u.origin + appPath };
 }
 

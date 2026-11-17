@@ -1,0 +1,45 @@
+# KwinkVault 项目长期笔记
+
+## 部署形态（1.2.4 起双形态）
+
+1. **fnOS fpk**：统一网关注入 `X-Trim-Userid` 作为身份，Web UI 走 socket，插件走设备直连端口 39231。
+2. **独立 Docker / 裸机**：`VAULT_STANDALONE=1`，Web 入口 8080 用管理口令登录换 HttpOnly 会话 Cookie，**独立模式绝不读取 `X-Trim-*` 头**；设备端口仍只认 Bearer。两形态共用同一份服务端代码与数据格式，`identityResolver` 注入 `Api` 是唯一分叉点。
+
+- 独立模式必设 `VAULT_ADMIN_PASSWORD` 或 `VAULT_ADMIN_PASSWORD_HASH`，缺失时服务拒绝启动。
+- `GATEWAY_PREFIX=none` = 根路径直服；`DEVICE_EXTERNAL_PORT` = 宿主映射端口（决定一键配对串是否正确）。
+- Docker 数据卷 `/data` 只存密文；`/.env`、`/data/` 必须写进 .gitignore。
+- **两种形态只选其一，不能同时部署 / 互为备份**（2026-11-09 用户要求写进 README）：
+  同一台 NAS 上 `39231` 端口互斥（fpk `manifest.service_port=39231`，`cmd/main` 注入 `DEVICE_PORT`）；
+  数据目录互不共享（fpk `${TRIM_PKGVAR}/data` vs Docker `./data`）；
+  uid 不同（网关注入的数字 uid vs `uid-standalone`，`store.js` 按 `uid-*` 分目录），
+  直接把 fpk 的 data 挂给容器也读不到。配对串是单一地址，插件一次只连一套。
+- 换形态 = **一次性迁移**：原形态导出明文 CSV → 停/卸旧形态 → 新形态建库 → 导入 CSV → 重新配对插件。
+- **密文备份 JSON 不能用 UI「导入密文备份」跨库迁移**：`#bk-import` 只搬 `data.vault.items`、
+  不搬 `vaultKey`；`newVaultKey()` 每库随机生成，`fullReload` 解密失败只写 `console.warn`（静默失败）。
+  2026-11-09 用 Node 探针实测：同库解密成功、换库解密抛 `OperationError`。
+  密文备份只用于同一库离线存档；跨形态一律明文 CSV（CSV 导入会用当前库 `vaultKey` 重新加密）。
+
+## Docker Hub 发布约定（2026-11-09 起）
+
+- 官方镜像 `kwink/kwinkvault`（账号 `kwink`，与 KwinkOffice 同命名空间），公开仓库；tag 为 `:版本` + `:latest`，版本**只能**从 `kwinkvault/manifest` 的 `version=` 读取（`tools/publish-image.sh` 已固化），禁止手写以免与 fpk 漂移。
+- 1.2.4 / latest digest `sha256:02ec85686af9411cd0b975b72c12328f052424ef487597cff281e3ce968dcf28`；`linux/amd64`，基础镜像 `node:22-alpine`，非 root 用户 `node`。ARM 主机须从源码构建。
+- 凭据只存在 Docker Desktop 凭据助手（`docker-credential-desktop get`），脚本/文档不存明文；本机已 `docker login`。
+- 首次发布新仓库必须**先**用 Hub API 创建为 `is_private:false`（`POST https://hub.docker.com/v2/repositories/`），否则自动创建默认是私有；该 API 的 `description` 硬上限 **100 字节**。
+- 本机网络：Docker daemon 可直接 pull/push；Clash Verge 混合端口 `127.0.0.1:7897` 是调 Hub API / registry API 的可用代理（env 里的沙箱代理 57284 不通外网）。
+- 两套 compose：`docker-compose.yml`（源码构建，走 `.env`）、`docker-compose.hub.yml`（官方镜像，
+  **2026-11-09 起改为自包含**，所有值写死在 yml 里、不读 `.env`，Web 宿主端口默认 `18080`），
+  两者共用 `./data/`。`.env.example` 只服务源码构建版。
+
+## 不可违背的技术红线
+
+- 加密协议常量 `fnosvault:v1` / `:enc` / `:hash` / `:recovery` **永不改**，改了既有数据解不开（品牌更名也不改）。
+- `shared/vault-crypto.js` 与 `shared/subtle-shim.js` 会内联进同一顶层作用域，顶层重名互相覆盖；改完必跑 `node tools/build-fpk.js --check`。
+- 非安全上下文（HTTP + 局域网 IP）无 `crypto.subtle`，靠纯 JS 内核兜底（派生慢 10–30 倍属预期）；只测 localhost 测不出装机问题。
+- `server.js` 无条件 `require("./lib/standalone-auth")`：新增模块必须随包打进 fpk，否则装机即崩；出包后必须解包确认。
+- 版本双轨：NAS 应用版本（当前 1.2.4）与插件版本（当前 1.3.3）独立演进；`build-fpk.js` 递增 manifest + `APP_VERSION`，产物只新增不覆盖，落 `releases/` 并写 `build-log.json`。
+- 远端实际名：`gitee`（主）、`gitcode`（镜像）。
+
+## 协作约定
+
+- 真机（真实 NAS / 容器 / 浏览器）验证由客户执行，交付时给逐项「操作 / 通过标准 / 回报信息」清单；本地只做单测、API 冒烟（含负向断言）、协议级与容器级冒烟。
+- 本次（2026-11-08）改动未代为 git commit/tag/push：工作区有大量历史未提交改动，部分提交会让远端状态不一致。

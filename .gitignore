@@ -9,6 +9,10 @@ node_modules/
 .dev-data*/
 *.log
 
+# Docker 独立部署：管理口令与数据卷（纯密文）绝不入库
+/.env
+/data/
+
 # 包目录内的运行时数据残留（含配对凭据，绝不能进 Git 或打进 fpk；
 # 用户资产请走 data-share，运行数据请走 TRIM_PKGVAR）
 kwinkvault/data/

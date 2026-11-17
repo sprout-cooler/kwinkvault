@@ -18,12 +18,12 @@
 "use strict";
 
 (function () {
-  const KEY_STATE = "fnosvault.state";
+  const KEY_STATE = "kwinkvault.state";
 
   const DEFAULT_CONFIG = {
     nasOrigin: "",
     // 空 = 设备直连端口（http://NAS-IP:39231，API 在根路径）；
-    // 仅当手动改走统一网关时才填 /app/fnosvault
+    // 仅当手动改走统一网关时才填 /app/kwinkvault
     appPath: "",
     // 「用 NAS 账号授权」时使用的网关网页基地址（仅用于下次自动填充，不参与同步请求）
     gatewayBase: "",
@@ -39,8 +39,85 @@
   };
 
   /** 排序完成后移除内部排序键，避免把 _pos 发回 UI */
-  function stripSortKey({ _pos, ...rest }) {
+  function stripSortKey({ _pos, _ms, ...rest }) {
     return rest;
+  }
+
+  /* ---------- 站点匹配分级（1.2.9） ---------- */
+
+  // 常见二级后缀近似表：取「注册域」时避免把 com.cn / co.uk 这类当成一级后缀拆错。
+  // 刻意不引入完整 Public Suffix 列表（体积与维护成本高），覆盖常见场景即可。
+  const SECOND_LEVEL_SUFFIXES = new Set([
+    "com.cn", "net.cn", "org.cn", "gov.cn", "edu.cn", "ac.cn",
+    "co.uk", "org.uk", "ac.uk", "gov.uk", "me.uk",
+    "co.jp", "ne.jp", "or.jp",
+    "com.hk", "org.hk", "edu.hk", "gov.hk",
+    "com.tw", "org.tw", "edu.tw", "gov.tw",
+    "com.au", "net.au", "org.au",
+    "co.kr", "or.kr",
+    "com.sg", "com.my", "com.tr", "co.in", "co.nz", "co.za", "com.br", "com.mx",
+  ]);
+
+  /** 取主机名的「注册域」近似值（eTLD+1）：a.example.com → example.com */
+  function registrableDomain(hostname) {
+    const h = String(hostname || "").toLowerCase();
+    // IPv4：整体即站点标识，绝不按「最后两段」拆（192.168.1.10 vs 172.16.1.10 的
+    // 末两段都是 "1.10"，按域名规则拆会误判成同站）
+    if (/^\d{1,3}(\.\d{1,3}){3}$/.test(h)) return h;
+    // IPv6（URL.hostname 形如 [::1]）：同理整体匹配
+    if (h.startsWith("[")) return h;
+    const parts = h.split(".").filter(Boolean);
+    if (parts.length <= 2) return parts.join(".");
+    const last2 = parts.slice(-2).join(".");
+    if (SECOND_LEVEL_SUFFIXES.has(last2)) return parts.slice(-3).join(".");
+    return last2;
+  }
+
+  function stripWww(hostname) {
+    return hostname.startsWith("www.") ? hostname.slice(4) : hostname;
+  }
+
+  /** 展示用「主机标签」：非默认端口时带端口号（与 location.host 同格式） */
+  function hostOfUrl(u) {
+    try {
+      const x = new URL(u);
+      return x.port ? x.hostname + ":" + x.port : x.hostname;
+    } catch (e) {
+      return "";
+    }
+  }
+
+  /**
+   * 计算一条记录网址与当前页面的匹配等级（1.3.0：精确到 (域名/IP)+端口 组合）。
+   * 返回 0（不匹配）或正分值，分值越大匹配越精确，排序时高者在前：
+   *   400  精确 host + 同端口 + 记录路径是当前路径的前缀
+   *   300  精确 host + 同端口
+   *   240  精确 host，端口不同（同一台主机的另一个服务，可匹配但排后面）
+   *   220  仅 www 差异 + 同端口（example.com vs www.example.com，浏览器惯例视作同站）
+   *   200  同注册域的其他子域 + 同端口（login.example.com vs example.com）
+   *   170  域名亲和（www/子域）但端口不同
+   * 端口比较基于 URL 规范化：默认端口（http:80 / https:443）在 URL.port 里本就是
+   * 空串，天然相等，无需特判。IP 地址没有 www/子域概念，registrableDomain 已整体化。
+   */
+  function siteMatchScore(recUrl, pageHost, pagePort, pagePath) {
+    let u;
+    try {
+      u = new URL(recUrl);
+    } catch (e) {
+      return 0;
+    }
+    if (!u.hostname || !pageHost) return 0;
+    const recPort = u.port || "";
+    const hostEq = u.hostname === pageHost;
+    const portEq = recPort === pagePort;
+    if (hostEq) {
+      if (!portEq) return 240;
+      return 300 + (pagePath && u.pathname !== "/" && pagePath.startsWith(u.pathname) ? 100 : 0);
+    }
+    if (registrableDomain(u.hostname) !== registrableDomain(pageHost)) return 0;
+    if (!portEq) return 170;
+    if (stripWww(u.hostname) === stripWww(pageHost)) return 220;
+    return 200;
   }
 
   const VaultStore = {
@@ -198,41 +275,76 @@
 
     /* ---------- 匹配 ---------- */
 
-    /** 按当前页面 URL 挑出可填充的凭据 */
+    /**
+     * 条目关联的全部网址：主网址 url + 附加网址数组 urls（1.2.7 起，同一账密可配多个网址）。
+     * 旧版本条目没有 urls 字段，自动退化为单网址。
+     */
+    itemUrls(p) {
+      const extra = Array.isArray(p && p.urls) ? p.urls : [];
+      return [p && p.url, ...extra].filter((u) => typeof u === "string" && u.trim());
+    },
+
+    /** 两个主机名是否属于同一注册域（eTLD+1 近似；www 差异也算同站） */
+    sameRegistrableDomain(h1, h2) {
+      const a = registrableDomain(h1);
+      const b = registrableDomain(h2);
+      return !!a && !!b && a === b;
+    },
+
+    /** 按当前页面 URL 挑出可填充的凭据（1.2.9 分级匹配；1.3.0 精确到端口） */
     matchCredentials(s, pageUrl) {
-      let host = "";
-      let path = "";
+      let pageHost = "";
+      let pagePath = "";
+      let pagePort = "";
       try {
         const u = new URL(pageUrl);
-        host = u.hostname;
-        path = u.pathname;
+        pageHost = u.hostname;
+        pagePath = u.pathname;
+        pagePort = u.port || "";
       } catch (e) {
         return [];
       }
       const out = [];
       for (const [id, p] of Object.entries(s.plain || {})) {
         if (!p || p.deleted) continue;
-        if (!p.url) continue;
-        let u2;
-        try {
-          u2 = new URL(p.url);
-        } catch (e) {
-          continue;
+        // 遍历该条目的所有网址，取与当前页面匹配等级最高的一条
+        let bestScore = 0;
+        let bestUrl = "";
+        let bestHost = "";
+        for (const su of this.itemUrls(p)) {
+          const sc = siteMatchScore(su, pageHost, pagePort, pagePath);
+          if (sc > bestScore) {
+            bestScore = sc;
+            bestUrl = su;
+            bestHost = hostOfUrl(su);
+          }
         }
-        if (u2.hostname !== host) continue;
-        // 同域：子域也算；路径前缀匹配加一点权重
-        const sameHost = u2.hostname === host;
-        const pathPrefix = path && u2.pathname !== "/" && path.startsWith(u2.pathname);
+        if (!bestScore) continue;
         out.push({
           id,
-          title: p.title || p.url,
+          title: p.title || bestUrl || p.url,
           username: p.username || "",
           password: p.password || "",
           totp: p.totp || "",
-          score: (sameHost ? 2 : 0) + (pathPrefix ? 1 : 0),
+          url: bestUrl,
+          host: bestHost,
+          favorite: !!p.favorite,
+          updatedAtClient: String(p.updatedAtClient || ""),
+          score: bestScore,
         });
       }
-      return out.sort((a, b) => b.score - a.score).slice(0, 8);
+      // ① 匹配等级（精确 host > www 等价 > 同注册域子域，路径前缀在同 host 内加成）
+      // ② 收藏  ③ 最近更新  ④ 标题：同级内给出稳定且符合直觉的顺序
+      return out
+        .sort(
+          (a, b) =>
+            b.score - a.score ||
+            Number(b.favorite) - Number(a.favorite) ||
+            b.updatedAtClient.localeCompare(a.updatedAtClient) ||
+            String(a.title).localeCompare(String(b.title)),
+        )
+        .slice(0, 8)
+        .map(({ score, updatedAtClient, ...rest }) => rest);
     },
 
     /**
@@ -247,11 +359,14 @@
      */
     searchAllForFill(s, query, pageUrl) {
       const FILL_SEARCH_LIMIT = 50;
-      let host = "";
+      let pageHost = "";
+      let pagePort = "";
       try {
-        host = new URL(pageUrl || "").hostname;
+        const u = new URL(pageUrl || "");
+        pageHost = u.hostname;
+        pagePort = u.port || "";
       } catch (e) {
-        host = "";
+        pageHost = "";
       }
       const terms = String(query || "")
         .trim()
@@ -265,18 +380,22 @@
         if (!p || p.deleted) continue;
         const title = String(p.title || "");
         const username = String(p.username || "");
-        const url = String(p.url || "");
-        const hay = (title + "\n" + username + "\n" + url).toLowerCase();
+        const urls = this.itemUrls(p);
+        const hay = (title + "\n" + username + "\n" + urls.join("\n")).toLowerCase();
         if (!terms.every((t) => hay.includes(t))) continue;
-        let recHost = "";
-        if (url) {
-          try {
-            recHost = new URL(url).hostname;
-          } catch (e) {
-            recHost = "";
+        // 任一网址与当前页面的最高匹配等级决定展示网址与同站判定（1.2.9：
+        // 同注册域即算同站，www/子域差异不再被误标成「其他站点」）
+        let matchScore = 0;
+        let displayUrl = urls[0] || "";
+        let recHost = hostOfUrl(displayUrl);
+        for (const su of urls) {
+          const sc = siteMatchScore(su, pageHost, pagePort, "");
+          if (sc > matchScore) {
+            matchScore = sc;
+            displayUrl = su;
+            recHost = hostOfUrl(su);
           }
         }
-        // 排序键：① 同站优先 ② 任一关键词在标题中的最早位置（前缀/靠前优先）
         const tLower = title.toLowerCase();
         let pos = -1;
         for (const t of terms) {
@@ -289,40 +408,93 @@
           username,
           password: String(p.password || ""),
           totp: String(p.totp || ""),
-          url,
+          url: displayUrl,
           host: recHost,
-          sameSite: !!host && !!recHost && recHost === host,
+          sameSite: matchScore > 0,
+          favorite: !!p.favorite,
           _pos: pos === -1 ? 1e9 : pos,
+          _ms: matchScore,
         });
       }
-      hits.sort((a, b) =>
-        (b.sameSite ? 1 : 0) - (a.sameSite ? 1 : 0)
-        || a._pos - b._pos
-        || a.title.localeCompare(b.title),
+      // ① 同站（同注册域）优先 ② 同站内按匹配精确度（精确 host > www 等价 > 子域）
+      // ③ 收藏 ④ 关键词在标题中的最早位置（前缀/靠前优先） ⑤ 标题
+      hits.sort(
+        (a, b) =>
+          (b.sameSite ? 1 : 0) - (a.sameSite ? 1 : 0) ||
+          b._ms - a._ms ||
+          Number(b.favorite) - Number(a.favorite) ||
+          a._pos - b._pos ||
+          a.title.localeCompare(b.title),
       );
       const total = hits.length;
       return { items: hits.slice(0, FILL_SEARCH_LIMIT).map(stripSortKey), total, truncated: total > FILL_SEARCH_LIMIT };
     },
 
-    /** 判断是否需要询问保存（不存在同账号，或密码变了） */
-    needsSave(s, pageUrl, username, password) {
-      let host = "";
+    /**
+     * 找到与给定账密完全相同的既有条目（1.2.8）。
+     * 用途：登录捕获时若「同用户名+同密码」的条目已存在（只是本站网址不在其列表里），
+     * 提示用户「并入该条目」而不是新建——从源头避免合并工具要处理的重复数据。
+     */
+    findSameCredEntry(s, username, password) {
+      const u = String(username || "");
+      const pw = String(password || "");
+      if (!pw) return null;
+      for (const [id, p] of Object.entries(s.plain || {})) {
+        if (!p || p.deleted) continue;
+        if (String(p.username || "") !== u) continue;
+        if (String(p.password || "") !== pw) continue;
+        return { id, p };
+      }
+      return null;
+    },
+
+    /**
+     * 保存提示的意图判定（1.3.1）：在 needsSave 的基础上进一步区分两种场景，
+     * 页内气泡与弹窗卡片据此显示不同的标题与主按钮：
+     *   - needSave=false                  同站同账号同密码已存在，无需提示；
+     *   - needSave=true + isUpdate=true   同站同账号已存在但密码不同（改密）→「更新登录信息？」
+     *   - needSave=true + isUpdate=false  全新凭据 →「保存登录信息？」
+     * 「同站」粒度与填充匹配一致（1.3.0 起）：(域名/IP)+端口 完全一致。
+     */
+    saveIntent(s, pageUrl, username, password) {
+      let pageHost = "";
+      let pagePort = "";
       try {
-        host = new URL(pageUrl).hostname;
+        const u = new URL(pageUrl);
+        pageHost = u.hostname;
+        pagePort = u.port || "";
       } catch (e) {
-        return false;
+        return { needSave: false, isUpdate: false };
       }
+      let isUpdate = false;
       for (const p of Object.values(s.plain || {})) {
-        if (!p || p.deleted || !p.url) continue;
-        try {
-          if (new URL(p.url).hostname !== host) continue;
-        } catch (e) {
-          continue;
+        if (!p || p.deleted) continue;
+        // 同一账密可配多个网址（urls）：任一网址与当前页面「host+端口」完全一致即视为同站
+        let sameSite = false;
+        for (const su of this.itemUrls(p)) {
+          try {
+            const u2 = new URL(su);
+            if (u2.hostname === pageHost && (u2.port || "") === pagePort) {
+              sameSite = true;
+              break;
+            }
+          } catch (e) {
+            /* 非法网址跳过 */
+          }
         }
+        if (!sameSite) continue;
         if (String(p.username || "") !== String(username || "")) continue;
-        if (String(p.password || "") === String(password || "")) return false; // 完全相同，无需保存
+        if (String(p.password || "") === String(password || "")) return { needSave: false, isUpdate: false };
+        isUpdate = true; // 同站同账号但密码不同：改密场景（继续扫完，若另有完全相同的会提前返回）
       }
-      return true;
+      return { needSave: true, isUpdate };
+    },
+
+    /** 判断是否需要询问保存（同站同账号且密码相同则不提示）。
+     * 1.3.0 起「同站」精确到 (域名/IP)+端口：同一主机的不同端口视为不同服务，
+     * 各自保存、各自提示，与填充匹配的粒度保持一致。1.3.1 起委托 saveIntent。 */
+    needsSave(s, pageUrl, username, password) {
+      return this.saveIntent(s, pageUrl, username, password).needSave;
     },
   };
 

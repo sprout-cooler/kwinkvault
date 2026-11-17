@@ -2,7 +2,7 @@
  * 统一网关链路测试 —— 防止「HTML 能开、样式脚本全 404」这类只在真机上暴露的问题复发。
  *
  * 事故回顾（1.0.0）：
- *   app/ui/config 的入口 url 是 `/app/fnosvault`（官方文档形态，不带尾斜杠）。
+ *   app/ui/config 的入口 url 是 `/app/kwinkvault`（官方文档形态，不带尾斜杠）。
  *   index.html 里写的是相对路径 `styles.css` / `lib/api.js`，浏览器以文档所在目录为基准解析，
  *   得到 `/styles.css` / `/lib/api.js` —— 这些请求由飞牛主站接收、不会转发到应用 socket，全部 404。
  *   结果：HTML 显示出来了，但没样式、没脚本，页面只剩一行裸文字和一个「–」占位符。
@@ -12,8 +12,8 @@
  *
  * 用法：
  *   node tools/test-gateway.mjs                                       # 静态检查（始终可跑）
- *   node tools/test-gateway.mjs http://127.0.0.1:8787/app/fnosvault   # 追加活体端到端检查
- *   node tools/test-gateway.mjs http://127.0.0.1:8899/app/fnosvault   # 走 fake-gateway 更接近真机
+ *   node tools/test-gateway.mjs http://127.0.0.1:8787/app/kwinkvault   # 追加活体端到端检查
+ *   node tools/test-gateway.mjs http://127.0.0.1:8899/app/kwinkvault   # 走 fake-gateway 更接近真机
  */
 
 import fs from "node:fs";
@@ -23,8 +23,8 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, "..");
-const UI_CONFIG = path.join(ROOT, "fnosvault", "app", "ui", "config");
-const PUBLIC_DIR = path.join(ROOT, "fnosvault", "app", "server", "public");
+const UI_CONFIG = path.join(ROOT, "kwinkvault", "app", "ui", "config");
+const PUBLIC_DIR = path.join(ROOT, "kwinkvault", "app", "server", "public");
 const INDEX = path.join(PUBLIC_DIR, "index.html");
 
 const LIVE_BASE = process.argv[2] || "";
@@ -112,7 +112,7 @@ const MIME_BY_EXT = {
 console.log(`\n【阶段 1】静态检查`);
 console.log(`  事实来源 app/ui/config：entryId=${entryId} gatewayPrefix=${PREFIX} url=${ENTRY_URL}`);
 
-check("入口 ID 以应用名开头", entryId.startsWith("fnosvault."), entryId);
+check("入口 ID 以应用名开头", entryId.startsWith("kwinkvault."), entryId);
 check("入口 url 与 gatewayPrefix 一致", ENTRY_URL === PREFIX, { ENTRY_URL, PREFIX });
 
 check("index.html 声明了 <base href>", !!baseMatch, { baseHref });
@@ -230,7 +230,7 @@ async function get(url) {
 if (!LIVE_BASE) {
   skip(
     "活体检查",
-    "未提供 baseUrl；先起服务再运行：node tools/test-gateway.mjs http://127.0.0.1:8787/app/fnosvault",
+    "未提供 baseUrl；先起服务再运行：node tools/test-gateway.mjs http://127.0.0.1:8787/app/kwinkvault",
   );
 } else {
   try {

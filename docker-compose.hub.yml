@@ -1,0 +1,56 @@
+# KwinkVault 独立部署 · Docker Hub 官方预构建镜像
+#
+# 本文件是「自包含」配置：所有参数直接写在下面，不读取 .env，也不需要源码。
+# 启动前唯一必做：把 VAULT_ADMIN_PASSWORD_HASH 改成你自己口令的 sha256 十六进制（64 位）。
+#   生成：printf '你的强口令' | sha256sum     取输出开头的 64 位十六进制串。
+#
+#   docker compose -f docker-compose.hub.yml up -d
+#   docker compose -f docker-compose.hub.yml ps
+#
+# 端口（只改冒号左边，容器内端口不能改）：
+#   Web 管理   18080 -> 8080     默认用 18080 是为了避开常见的宿主 8080 占用；
+#                               若 8080 空闲，把下面 "18080:8080" 改成 "8080:8080" 即可
+#   插件直连   39231 -> 39231   改动时必须同步改 DEVICE_EXTERNAL_PORT，否则配对串端口错误
+# 浏览器打开 http://<主机IP>:18080
+#
+# 升级：把 image 的 1.2.4 改成新版本号，再 up -d（./data 会保留，不会丢数据）
+# 数据：./data 与源码构建的 docker-compose.yml 完全兼容，来回切换不丢数据
+#
+# 安全提醒：本文件会被 Git 跟踪，不要把真实口令提交进仓库。
+#           需要提交时改用 VAULT_ADMIN_PASSWORD_HASH（口令的 sha256 十六进制），
+#           或部署机上单独保管本文件。管理口令只管 Web 界面，与保险库主密码无关。
+
+name: kwinkvault
+
+services:
+  vault:
+    image: kwink/kwinkvault:1.2.4
+    container_name: kwinkvault
+    restart: unless-stopped
+
+    ports:
+      - "18080:8080"
+      - "39231:39231"
+
+    environment:
+      # 【必改】管理口令哈希：printf '你的强口令' | sha256sum，取前 64 位十六进制。
+      #         现在是 64 个 0 的占位值，能启动但谁都登不进去，必须换成自己的值。
+      #         连续输错 5 次会临时锁定 60 秒；用哈希可避免口令出现在 docker inspect 里。
+      VAULT_STANDALONE: "1"
+      VAULT_ADMIN_PASSWORD_HASH: "0000000000000000000000000000000000000000000000000000000000000000"
+      VAULT_SESSION_TTL_HOURS: "12"
+      # 经 HTTPS 反向代理对外服务时改为 "1"（给会话 Cookie 加 Secure）
+      VAULT_COOKIE_SECURE: "0"
+
+      # 容器内固定监听端口 / 路径，与 ports 映射配套
+      HOST: "0.0.0.0"
+      PORT: "8080"
+      DEVICE_HOST: "0.0.0.0"
+      DEVICE_PORT: "39231"
+      DEVICE_EXTERNAL_PORT: "39231"
+      GATEWAY_PREFIX: "none"
+      VAULT_DATA_DIR: "/data/vaults"
+      BACKUP_DIR: "/data/backups"
+
+    volumes:
+      - ./data:/data

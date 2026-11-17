@@ -16,14 +16,21 @@
  * 环境变量：
  *   SOCKET_PATH       Unix Socket 绝对路径（优先，网关入口）
  *   PORT              无 Socket 时网关入口的本地 HTTP 端口（默认 8787）
- *   HOST              网关入口本地监听地址（默认 127.0.0.1）
+ *   HOST              网关入口本地监听地址（默认 127.0.0.1，容器/局域网需 0.0.0.0）
  *   DEVICE_PORT       设备直连 TCP 端口（NAS 上由 cmd/main 传 TRIM_SERVICE_PORT；
  *                     本地开发默认 8790，设为 "0" 关闭）
  *   DEVICE_HOST       设备直连监听地址（默认 0.0.0.0，局域网必须可达）
- *   GATEWAY_PREFIX    统一网关公开路径，默认 /app/kwinkvault
+ *   GATEWAY_PREFIX    统一网关公开路径，默认 /app/kwinkvault；设为 none 表示根路径直服（Docker）
+ *   DEVICE_EXTERNAL_PORT  对外公布的设备端口（Docker 端口映射与容器端口不同时设置，
+ *                         Web 端生成「一键配对串」用它拼地址，不影响实际监听端口）
  *   VAULT_DATA_DIR    保险库数据目录。生产 = ${TRIM_PKGVAR}/data（cmd/main 注入，升级保留）；
  *                     本地开发缺省 = 项目根 .devdata/data（不落包目录，否则会被打进 fpk）
  *   BACKUP_DIR        每日密文快照目录（kwinkvault/backups 共享目录）
+ *
+ * 独立部署形态（Docker / 裸机，无需 fnOS）：
+ *   VAULT_STANDALONE=1 + VAULT_ADMIN_PASSWORD(_HASH)。网关入口改由管理口令登录、
+ *   HttpOnly Cookie 维持会话，且彻底不信任 X-Trim-* 头；设备直连端口仍是 Bearer 令牌。
+ *   详见 lib/standalone-auth.js。未开启时上面整套逻辑为零开销的空分支，fnOS 行为不变。
  */
 
 "use strict";
@@ -38,6 +45,7 @@ const { Store } = require("./lib/store");
 const { Pairing } = require("./lib/pairing");
 const { WsHub } = require("./lib/ws");
 const { resolveIdentity } = require("./lib/auth");
+const { StandaloneAuth } = require("./lib/standalone-auth");
 
 /* ---------- 配置 ---------- */
 
@@ -82,15 +90,34 @@ const STATIC_DIR = path.join(__dirname, "public");
 const RATE_LIMIT_ENABLED = String(process.env.VAULT_RATE_LIMIT || "") !== "0";
 
 const DEFAULT_PREFIX = "/app/kwinkvault";
-let rawPrefix = (process.env.GATEWAY_PREFIX || DEFAULT_PREFIX).replace(/\/+$/, "");
-if (!rawPrefix.startsWith("/")) {
+// none（或 "/"）= 无网关前缀，页面与 API 都从根路径提供服务 —— 独立部署用这个。
+const rawEnvPrefix = process.env.GATEWAY_PREFIX;
+let rawPrefix;
+if (rawEnvPrefix === undefined || rawEnvPrefix === "") rawPrefix = DEFAULT_PREFIX;
+else if (rawEnvPrefix === "none" || rawEnvPrefix === "/") rawPrefix = "";
+else rawPrefix = rawEnvPrefix.replace(/\/+$/, "");
+if (rawPrefix && !rawPrefix.startsWith("/")) {
   console.warn(`[kwink-vault] GATEWAY_PREFIX="${rawPrefix}" 疑似被 shell 改写，已回退为 ${DEFAULT_PREFIX}`);
   rawPrefix = DEFAULT_PREFIX;
 }
 const GATEWAY_PREFIX = rawPrefix;
+const BASE_HREF = GATEWAY_PREFIX ? `${GATEWAY_PREFIX}/` : "/";
 
-if (!SOCKET_PATH) {
+// 独立模式：管理口令 + 会话 Cookie。未设置 VAULT_STANDALONE 时为 null，fnOS 路径零改动。
+const STANDALONE = StandaloneAuth.fromEnv(process.env);
+
+// 对外公布的设备端口：容器端口与外部映射端口不同时，用它生成正确的插件配对串。
+const DEVICE_EXTERNAL_PORT = Number(process.env.DEVICE_EXTERNAL_PORT) || DEVICE_PORT;
+
+if (!SOCKET_PATH && !STANDALONE) {
   console.log("[kwink-vault] 本地开发模式：http://localhost:%s%s", PORT, GATEWAY_PREFIX);
+}
+if (STANDALONE) {
+  console.log("[kwink-vault] 独立部署模式：Web 管理界面监听 %s:%s%s", HOST, PORT, GATEWAY_PREFIX || "/");
+  console.log(
+    `[kwink-vault] 独立部署模式已启用：Web 管理界面需要管理口令登录；` +
+      `X-Trim-* 头一律不采信；数据目录 ${VAULT_DATA_DIR}`,
+  );
 }
 
 /* ---------- 启动 ---------- */
@@ -101,7 +128,24 @@ async function main() {
   const store = new Store(VAULT_DATA_DIR, BACKUP_DIR);
   const pairing = new Pairing(VAULT_DATA_DIR, store, { rateLimitEnabled: RATE_LIMIT_ENABLED });
   const wsHub = new WsHub();
-  const api = new Api({ store, pairing, wsHub, devicePort: DEVICE_PORT || null });
+
+  /**
+   * 身份解析器：按请求来源分流，是 fnOS / 独立部署两种形态唯一的分叉点。
+   * 设备直连端口无论哪种形态都只认 Bearer —— 会话 Cookie 与 X-Trim-* 都不可信。
+   */
+  const identityResolver = (req, source) => {
+    if (source === "device") return resolveIdentity(req, store, { trustGatewayHeaders: false });
+    if (STANDALONE) return STANDALONE.resolve(req);
+    return resolveIdentity(req, store, { trustGatewayHeaders: true });
+  };
+
+  const api = new Api({
+    store,
+    pairing,
+    wsHub,
+    devicePort: DEVICE_EXTERNAL_PORT || null,
+    identityResolver,
+  });
 
   await store.loadAll();
   await pairing.load();
@@ -126,6 +170,25 @@ async function main() {
     const pathname = qi === -1 ? urlPath : urlPath.slice(0, qi);
     const isApi = pathname === "/api" || pathname.startsWith("/api/");
 
+    if (STANDALONE) {
+      // 登录 / 登出 / 会话查询：不需要已登录身份，交给独立鉴权模块
+      if (pathname.startsWith("/api/standalone/")) {
+        api.cors(res);
+        STANDALONE.handleApi(req, res, pathname).catch((e) => {
+          console.error("[standalone-api] unhandled", e);
+          if (!res.headersSent) sendError(res, 500, "INTERNAL", "internal error");
+          else res.end();
+        });
+        return;
+      }
+      // 未登录时除健康检查外所有 API 统一返回可识别的 401，前端据此跳登录页。
+      // 健康检查保持公开，否则容器 healthcheck 会一直判失败。
+      if (isApi && pathname !== "/api/health" && !STANDALONE.resolve(req)) {
+        sendError(res, 401, "STANDALONE_LOGIN_REQUIRED", "会话已过期，请重新登录");
+        return;
+      }
+    }
+
     if (isApi) {
       api.handle(req, res, pathname, "gateway").catch((e) => {
         console.error("[api] unhandled", e);
@@ -139,9 +202,19 @@ async function main() {
       sendError(res, 405, "METHOD_NOT_ALLOWED");
       return;
     }
+    // 独立模式未登录：页面请求（含 *.html）一律回登录页；css/js/png 等资源放行（不含数据）
+    if (STANDALONE && !STANDALONE.resolve(req)) {
+      const ext = (/\.([A-Za-z0-9]+)$/.exec(pathname) || [null, ""])[1].toLowerCase();
+      const isAsset = !!ext && ext !== "html" && ext !== "htm";
+      if (!isAsset || pathname === "/login.html") {
+        serveStatic(res, STATIC_DIR, "/login.html", { baseHref: BASE_HREF, req });
+        return;
+      }
+    }
+
     // baseHref 必须跟着真实网关前缀走：入口 URL 不带尾斜杠，不给 <base> 的话
     // 页面里的相对路径会解析到站点根，全部 404（详见 public/index.html 里的说明）
-    serveStatic(res, STATIC_DIR, pathname, { baseHref: `${GATEWAY_PREFIX}/`, req });
+    serveStatic(res, STATIC_DIR, pathname, { baseHref: BASE_HREF, req });
   }
 
   /**
@@ -161,7 +234,7 @@ async function main() {
       api.cors(res);
       sendJson(res, 404, {
         error: "NOT_FOUND",
-        message: "设备直连端口仅提供 /api/* 接口，Web 界面请从飞牛 fnOS 桌面打开",
+        message: "设备直连端口仅提供 /api/* 接口，Web 管理界面请使用 Web 端口打开",
       });
       return;
     }
@@ -185,7 +258,7 @@ async function main() {
       socket.destroy();
       return;
     }
-    wsHub.handleUpgrade(req, socket, resolveIdentity);
+    wsHub.handleUpgrade(req, socket, STANDALONE ? (r) => STANDALONE.resolve(r) : resolveIdentity);
   });
 
   // 设备直连服务（仅当配置了端口时启动）；任何 WS 升级一律拒绝

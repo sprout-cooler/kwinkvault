@@ -32,6 +32,7 @@
       <span id="sync-status" class="pill" title="同步状态">–</span>
       <button id="btn-settings" class="btn ghost sm" hidden>设置</button>
       <button id="btn-lock" class="btn ghost sm" hidden>锁定</button>
+      <button id="btn-logout" class="btn ghost sm" hidden title="退出管理会话（独立部署模式）">退出</button>
     </div>
   </header>
 
@@ -39,7 +40,7 @@
     <!-- 未在飞牛登录态 / 服务异常 -->
     <section id="view-noauth" class="card narrow center" hidden>
       <h1>无法连接保险库</h1>
-      <p class="muted" id="noauth-msg">请从飞牛 fnOS 桌面打开本应用（需要登录态）。</p>
+      <p class="muted" id="noauth-msg">请确认服务正在运行，并从应用入口打开（需要登录态）。</p>
       <button id="btn-retry" class="btn">重试</button>
     </section>
 

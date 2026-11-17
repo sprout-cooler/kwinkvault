@@ -1,0 +1,11 @@
+# 白名单：构建上下文只需要服务端源码（零依赖，不需要 node_modules / 工具链 / 产物）
+*
+!kwinkvault/
+kwinkvault/*
+!kwinkvault/app/
+kwinkvault/app/*
+!kwinkvault/app/server/
+
+# 开发残留绝不进镜像
+kwinkvault/app/server/.devdata/
+kwinkvault/app/server/*.log

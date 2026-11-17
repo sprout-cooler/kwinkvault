@@ -42,6 +42,15 @@
       /* 非 JSON 响应 */
     }
     if (!res.ok) {
+      // 独立部署（Docker）会话过期：回登录页，别把用户留在「无法连接保险库」错误页。
+      // 用 <base href> 作基准，根路径与 /app/kwinkvault 网关前缀两种形态都正确。
+      if (res.status === 401 && data && data.error === "STANDALONE_LOGIN_REQUIRED") {
+        try {
+          location.href = new URL("login.html", document.baseURI).href;
+        } catch (e) {
+          location.href = new URL("login.html", location.href).href;
+        }
+      }
       const err = new Error(data.message || res.statusText || "请求失败");
       err.code = data.error || "ERROR";
       err.status = res.status;

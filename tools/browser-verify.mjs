@@ -3,7 +3,7 @@
  *
  * 用法（需先起服务与假网关）：
  *   node tools/browser-verify.mjs [url] [截图输出路径]
- * 默认 url = http://127.0.0.1:8899/app/fnosvault
+ * 默认 url = http://127.0.0.1:8899/app/kwinkvault
  *
  * ═══════════ 必须同时跑「回环地址」和「局域网 IP」两遍 ═══════════
  *
@@ -13,14 +13,14 @@
  *   浏览器把 `localhost` / `127.0.0.1` 当作可信来源 —— 即使走 HTTP 也有这两个 API。
  *   所以只测回环地址时，「加密内核缺失」这类问题永远测不出来。
  *
- *   而飞牛桌面是用 iframe 打开的，入口是 `http://<NAS-IP>:5666/app/fnosvault`：
+ *   而飞牛桌面是用 iframe 打开的，入口是 `http://<NAS-IP>:5666/app/kwinkvault`：
  *   非 HTTPS、非回环 → isSecureContext=false → crypto.subtle=undefined
  *   → 一点「创建保险库」就抛 Cannot read properties of undefined (reading 'importKey')
  *
  * 复现真机的起法：
- *   node fnosvault/app/server/server.js            （加 HOST=0.0.0.0）
+ *   node kwinkvault/app/server/server.js            （加 HOST=0.0.0.0）
  *   node tools/fake-gateway.mjs --host=0.0.0.0
- *   node tools/browser-verify.mjs http://<局域网IP>:8899/app/fnosvault
+ *   node tools/browser-verify.mjs http://<局域网IP>:8899/app/kwinkvault
  *
  * 与 tools/test-gateway.mjs 的区别：那个按浏览器规则做静态解析，快且零依赖；
  * 这个真的跑一次 Chromium，能抓到「资源 200 了但 JS 运行时抛错」这类问题。
@@ -34,7 +34,7 @@ import { fileURLToPath } from "node:url";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 
-const URL_ARG = process.argv[2] || "http://127.0.0.1:8899/app/fnosvault";
+const URL_ARG = process.argv[2] || "http://127.0.0.1:8899/app/kwinkvault";
 const SHOT = process.argv[3] || path.join(HERE, "..", "docs", "ui-verify.png");
 
 /** 当前访问的是不是非安全上下文（需要跑纯 JS 加密内核） */
@@ -101,7 +101,7 @@ if (IS_LOOPBACK) {
   console.log(
     "  ⚠️ 目标为回环地址：crypto.subtle 一定存在，**测不到装机后的非安全上下文问题**。\n" +
       "     请另跑一遍局域网地址（需 server 与 fake-gateway 加 --host=0.0.0.0）：\n" +
-      "       node tools/browser-verify.mjs http://<本机局域网IP>:8899/app/fnosvault",
+      "       node tools/browser-verify.mjs http://<本机局域网IP>:8899/app/kwinkvault",
   );
 }
 
@@ -358,7 +358,7 @@ if (mode === "fresh" || mode === "existing") {
       afterReload.includes("view-vault"),
       { afterReload },
     );
-    const cachedAfterReload = await page.evaluate(() => !!sessionStorage.getItem("fnosvault.vk"));
+    const cachedAfterReload = await page.evaluate(() => !!sessionStorage.getItem("kwinkvault.vk"));
     check("免解锁靠 sessionStorage 的 vaultKey，而非落盘明文", cachedAfterReload);
 
     // 5) 锁定必须真的清掉缓存密钥 —— 这是安全关键路径
@@ -367,7 +367,7 @@ if (mode === "fresh" || mode === "existing") {
       await page.waitForSelector("#view-unlock", { state: "visible", timeout: 10000 }).catch(() => {});
       const afterLock = await currentViews(page);
       check("点「锁定」后回到解锁界面", afterLock.includes("view-unlock"), { afterLock });
-      const cachedAfterLock = await page.evaluate(() => sessionStorage.getItem("fnosvault.vk"));
+      const cachedAfterLock = await page.evaluate(() => sessionStorage.getItem("kwinkvault.vk"));
       check("锁定后 sessionStorage 中的 vaultKey 已被清除", cachedAfterLock === null, { cachedAfterLock });
 
       await page.reload({ waitUntil: "networkidle" });

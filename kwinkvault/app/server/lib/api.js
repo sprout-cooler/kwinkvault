@@ -6,6 +6,10 @@
  *   网关或设备  /api/session、/api/vault、/api/sync/*
  *   仅网关      /api/vault/rotate、/api/vault/destroy、/api/devices/*、/api/pair/create
  *
+ * identityResolver 可注入：fnOS 形态用 auth.resolveIdentity（网关注入 X-Trim-*）；
+ * 独立部署（Docker）形态由 StandaloneAuth 提供（HttpOnly 会话 Cookie + 管理口令）。
+ * 两种 resolver 都返回 kind="gateway"，因此本文件的全部路由与权限判断无需分支。
+ *
  * CSRF 防线：浏览器 modern 请求都带 Sec-Fetch-Site，非 same-origin/none 的网关写请求一律拒绝；
  *          同时所有写接口要求 Content-Type: application/json（表单无法伪造）。
  * CORS 防线：只对 API 放开、不发放凭据，插件用 Bearer Token，不存在 cookie 泄露面。
@@ -16,7 +20,7 @@
 const { sendJson, sendError, readJsonBody, parseUrl, nowIso } = require("./http-utils");
 const { sanitizeDeviceId } = require("./auth");
 
-const APP_VERSION = "1.2.0";
+const APP_VERSION = "1.2.4";
 const BODY_LIMIT = 1024 * 1024; // 1MB
 
 function clientIp(req) {
@@ -24,13 +28,18 @@ function clientIp(req) {
 }
 
 class Api {
-  constructor({ store, pairing, wsHub, devicePort }) {
+  constructor({ store, pairing, wsHub, devicePort, identityResolver }) {
     this.store = store;
     this.pairing = pairing;
     this.wsHub = wsHub;
     // 设备直连 TCP 端口号（manifest.service_port -> TRIM_SERVICE_PORT）。
     // Web 端生成「一键配对串」时要用它拼插件直连地址；未配置时为 null。
     this.devicePort = devicePort ? Number(devicePort) : null;
+    // 未注入时保持 fnOS 原生行为：网关入口信任 X-Trim-*，设备端口只认 Bearer。
+    this.identityResolver =
+      identityResolver ||
+      ((req, source) =>
+        require("./auth").resolveIdentity(req, this.store, { trustGatewayHeaders: source !== "device" }));
   }
 
   cors(res) {
@@ -105,18 +114,14 @@ class Api {
   }
 
   requireIdentity(req) {
-    const identity = require("./auth").resolveIdentity(req, this.store, {
-      trustGatewayHeaders: req.__source !== "device",
-    });
+    const identity = this.identityResolver(req, req.__source || "gateway");
     if (!identity) throw Object.assign(new Error("需要登录或设备令牌"), { statusCode: 401, code: "UNAUTHORIZED" });
     return identity;
   }
 
   requireGateway(req) {
-    const identity = require("./auth").resolveIdentity(req, this.store, {
-      trustGatewayHeaders: req.__source !== "device",
-    });
-    if (!identity) throw Object.assign(new Error("需要 fnOS 登录态"), { statusCode: 401, code: "UNAUTHORIZED" });
+    const identity = this.identityResolver(req, req.__source || "gateway");
+    if (!identity) throw Object.assign(new Error("需要登录 Web 管理界面"), { statusCode: 401, code: "UNAUTHORIZED" });
     if (identity.kind !== "gateway") {
       throw Object.assign(new Error("该操作只能在 Web 界面执行"), { statusCode: 403, code: "GATEWAY_ONLY" });
     }
@@ -140,6 +145,8 @@ class Api {
           username: id.username || id.deviceName || "",
           isAdmin: !!id.isAdmin,
           deviceId: id.deviceId || null,
+          // 独立部署（Docker）会话：前端据此显示「退出」按钮
+          standalone: !!id.standalone,
         });
       },
 

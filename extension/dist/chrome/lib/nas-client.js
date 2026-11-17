@@ -5,7 +5,7 @@
  *  - 设备直连端口（推荐）：base = http://<NAS-IP>:39231，appPath 为空 → http://<ip>:39231/api/...
  *    与 NAS 网页登录态无关，只认 Bearer 设备令牌，浏览器插件必须走这个入口。
  *  - 统一网关（仅浏览器里恰好有 fnOS 登录态时可用）：
- *    base = http://<NAS-IP>:5666，appPath=/app/fnosvault → http://<ip>:5666/app/fnosvault/api/...
+ *    base = http://<NAS-IP>:5666，appPath=/app/kwinkvault → http://<ip>:5666/app/kwinkvault/api/...
  *    网关会校验网页登录态，未登录时返回的是登录页 HTML 而不是 JSON。
  */
 
@@ -16,7 +16,7 @@
     endpoint(cfg, path) {
       const origin = String(cfg.nasOrigin || "").replace(/\/+$/, "");
       // appPath 允许为空字符串（设备直连端口，API 挂在根路径）
-      const app = String(cfg.appPath == null ? "/app/fnosvault" : cfg.appPath).replace(/\/+$/, "");
+      const app = String(cfg.appPath == null ? "/app/kwinkvault" : cfg.appPath).replace(/\/+$/, "");
       return `${origin}${app}/api${path}`;
     },
 
@@ -61,7 +61,7 @@
         const looksLikeHtml = /^\s*</.test(text) || ctype.indexOf("html") !== -1;
         const err = new Error(
           looksLikeHtml
-            ? "NAS 返回了网页而不是接口数据（通常是地址填成了网关入口、或登录态已失效）。请改用 Web 端生成的「一键配对串」，或把 NAS 地址改为插件直连地址（带 39231 端口、不带 /app/fnosvault）"
+            ? "NAS 返回了网页而不是接口数据（通常是地址填成了网关入口、或登录态已失效）。请改用 Web 端生成的「一键配对串」，或把 NAS 地址改为插件直连地址（带 39231 端口、不带 /app/kwinkvault）"
             : `NAS 返回了无法解析的响应（${ctype || "无 Content-Type"}）`,
         );
         err.code = "BAD_RESPONSE";
@@ -98,7 +98,7 @@
     push: (cfg, deviceId, ops) => NasClient.request(cfg, "POST", "/sync/push", { deviceId, ops }),
     redeem: async (cfg, body) => {
       const origin = String(cfg.nasOrigin || "").replace(/\/+$/, "");
-      const app = String(cfg.appPath == null ? "/app/fnosvault" : cfg.appPath).replace(/\/+$/, "");
+      const app = String(cfg.appPath == null ? "/app/kwinkvault" : cfg.appPath).replace(/\/+$/, "");
       const url = `${origin}${app}/api/pair/redeem`;
       let res;
       try {

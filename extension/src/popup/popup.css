@@ -15,6 +15,16 @@ header {
 .status { font-size: 11.5px; color: #2f6bed; background: #eaf1ff; border-radius: 999px; padding: 2px 9px; }
 .status.bad { color: #d94848; background: #fdeaea; }
 .status.off { color: #6b7590; background: #eef0f5; }
+/* 右上角动作按钮（1.2.7 刷新 / 1.3.2 查重）：同步信息前的常驻操作区 */
+.hdr-right { display: flex; align-items: center; gap: 3px; }
+.hdr-btn {
+  border: 0; background: transparent; cursor: pointer; color: #6b7590;
+  font-size: 13px; line-height: 1; padding: 3px 5px; border-radius: 6px;
+}
+.hdr-btn:hover { background: #eef2fb; color: #2f6bed; }
+.hdr-btn:disabled { opacity: .45; cursor: wait; }
+/* 文字型头部按钮（查重合并）：与图标按钮同高，用文字保证一眼可识别 */
+.hdr-btn-text { font-size: 12px; font-weight: 500; padding: 4px 7px; }
 
 .view { padding: 10px 12px 4px; min-height: 200px; max-height: 460px; overflow: auto; }
 
@@ -59,7 +69,24 @@ button.ghost {
 
 .meta { color: #6b7590; font-size: 11.5px; padding: 4px 2px 0; }
 .badge { display: inline-block; font-size: 10.5px; color: #2f6bed; background: #eaf1ff; border-radius: 4px; padding: 0 5px; margin-left: 5px; }
+.badge.site { color: #1a7f4b; background: #e3f6ec; }
 .star { color: #e8a520; margin-right: 3px; }
+
+/* 待保存登录信息卡片（1.2.6：保存提示从页面 DOM 迁到弹窗） */
+.save-card {
+  background: #fff; border: 1px solid #b9cbf5; border-left: 4px solid #2f6bed;
+  border-radius: 9px; padding: 9px 10px; margin-bottom: 8px;
+}
+.save-t { font-weight: 600; margin-bottom: 2px; }
+.save-u { color: #6b7590; font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.save-btns { display: flex; gap: 6px; margin-top: 7px; }
+.save-btns .btn { width: auto; flex: 1; margin-top: 0; padding: 7px; }
+.save-btns .ghost { width: auto; flex: 1; margin-top: 0; padding: 7px; }
+.save-btns + .err, .save-card .err { margin: 4px 0 0; min-height: 0; }
+.save-hint { color: #2f6bed; }
+/* 查重合并（1.2.8）：入口在弹窗右上角（1.3.2 起），合并视图仍用以下样式 */
+.save-dup { color: #6b7590; font-size: 11.5px; line-height: 1.45; margin: 4px 0; }
+.save-ignore { display: block; margin: 6px auto 0; }
 
 /* 编辑器 */
 .ed-title { margin: 2px 0 8px; font-size: 14px; }

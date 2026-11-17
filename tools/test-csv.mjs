@@ -14,7 +14,7 @@ import vm from "node:vm";
 import { fileURLToPath } from "node:url";
 
 const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
-const code = fs.readFileSync(path.join(ROOT, "fnosvault", "app", "server", "public", "lib", "csv.js"), "utf8");
+const code = fs.readFileSync(path.join(ROOT, "kwinkvault", "app", "server", "public", "lib", "csv.js"), "utf8");
 vm.runInThisContext(code, { filename: "csv.js" });
 const Csv = globalThis.Csv;
 
@@ -51,7 +51,7 @@ console.log("\n▶ 3. 格式识别");
 
 check("识别 Bitwarden", Csv.importCsv("folder,favorite,type,name,notes,fields,login_uri,login_username,login_password,login_totp\n,,login,GH,,,,https://gh.com,u,p,JBSWY3DP").format === "bitwarden");
 check("识别 Chrome", Csv.importCsv("name,url,username,password,note\nGH,https://gh.com,u,p,hi").format === "chrome");
-check("识别本应用", Csv.importCsv("title,username,password,url,totp,notes\nGH,u,p,https://gh.com,,hi").format === "fnosvault");
+check("识别本应用", Csv.importCsv("title,username,password,url,totp,notes\nGH,u,p,https://gh.com,,hi").format === "kwinkvault");
 check("无法识别时返回错误而非乱猜", Csv.importCsv("foo,bar\n1,2").ok === false);
 check("空文件返回错误", Csv.importCsv("").ok === false);
 
@@ -124,12 +124,12 @@ const e2 = Csv.parseCsv(Csv.exportCsv(items, "chrome"));
 check("Chrome 导出表头正确", e2[0].join(",") === "name,url,username,password,note", e2[0]);
 check("Chrome 导出值正确", e2[1][0] === "GitHub" && e2[1][3] === "p,1", e2[1]);
 
-const e3 = Csv.parseCsv(Csv.exportCsv(items, "fnosvault"));
+const e3 = Csv.parseCsv(Csv.exportCsv(items, "kwinkvault"));
 check("本应用导出表头正确", e3[0].join(",") === "title,username,password,url,totp,notes", e3[0]);
 
 console.log("\n▶ 8. 导出→导入闭环（迁移不丢数据）");
 
-for (const fmt of ["bitwarden", "chrome", "fnosvault"]) {
+for (const fmt of ["bitwarden", "chrome", "kwinkvault"]) {
   const text = Csv.exportCsv(items, fmt);
   const r = Csv.importCsv(text);
   const ok = r.ok && r.items.length === 1 && r.items[0].title === "GitHub" && r.items[0].password === "p,1";

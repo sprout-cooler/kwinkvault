@@ -6,8 +6,12 @@
 </head>
 <body>
   <header>
-    <span class="brand"><img src="../icons/icon-16.png" alt="" /><b>fnOS Vault</b><span class="ver-tag" id="brand-ver"></span></span>
-    <span id="status" class="status">–</span>
+    <span class="brand"><img src="../icons/icon-16.png" alt="" /><b>KwinkVault</b><span class="ver-tag" id="brand-ver"></span></span>
+    <span class="hdr-right">
+      <button id="f-dup" class="hdr-btn hdr-btn-text" title="查找重复账密并合并：用户名+密码相同的条目归为一组，网址归拢到一条" type="button" hidden>查重</button>
+      <button id="f-refresh" class="hdr-btn" title="刷新同步状态；授权失效时点击会自动弹出授权窗口，重新授权后恢复同步" type="button">⟳</button>
+      <span id="status" class="status">–</span>
+    </span>
   </header>
 
   <div id="view" class="view"></div>
