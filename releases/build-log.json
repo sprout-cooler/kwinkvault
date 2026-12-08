@@ -97,5 +97,23 @@
     "fpk": "kwinkvault_1.2.4_all_20261108.fpk",
     "commit": "d17288f",
     "note": "--bump"
+  },
+  {
+    "ts": "2026-12-03T12:36:00.106Z",
+    "appname": "kwinkvault",
+    "version": "1.2.5",
+    "platform": "all",
+    "fpk": "kwinkvault_1.2.5_all_20261203.fpk",
+    "commit": "6300680",
+    "note": "--bump"
+  },
+  {
+    "ts": "2026-12-07T08:38:51.297Z",
+    "appname": "kwinkvault",
+    "version": "1.2.6",
+    "platform": "all",
+    "fpk": "kwinkvault_1.2.6_all_20261207.fpk",
+    "commit": "6300680",
+    "note": "--bump"
   }
 ]

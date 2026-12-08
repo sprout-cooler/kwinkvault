@@ -1,7 +1,7 @@
 ; KwinkVault —— 飞牛 fnOS 密码管理器
 ; Native 常驻服务（统一网关）形态：服务监听 Unix Socket，由 fnOS 统一网关转发
 appname=kwinkvault
-version=1.2.4
+version=1.2.6
 display_name=KwinkVault 密码管理器
 desc=基于飞牛统一网关的端到端加密密码管理器。NAS 只存密文，主密码永不上传；内置 Web 保险库，配套 Chrome / Edge / Firefox / Safari 通用浏览器插件，支持登录自动填充、凭据捕获与多端增量同步。
 maintainer=kwink-vault
