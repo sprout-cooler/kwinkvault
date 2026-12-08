@@ -20,7 +20,7 @@
 const { sendJson, sendError, readJsonBody, parseUrl, nowIso } = require("./http-utils");
 const { sanitizeDeviceId } = require("./auth");
 
-const APP_VERSION = "1.2.6";
+const APP_VERSION = "1.2.7";
 const BODY_LIMIT = 1024 * 1024; // 1MB
 
 function clientIp(req) {
@@ -154,6 +154,25 @@ class Api {
         const id = this.requireIdentity(req);
         const v = this.store.getVault(id.uid);
         sendJson(res, 200, this.store.fullVault(v));
+      },
+
+      /**
+       * 加密的模板/分类定义读写。
+       * 设备端口也允许访问（插件需要读写），但只认 Bearer；网关写请求仍走 CSRF 校验。
+       * 服务端把 extras 当不透明密文，不解析其中的明文结构。
+       */
+      "GET /api/extras": (req, res) => {
+        const id = this.requireIdentity(req);
+        sendJson(res, 200, { extras: this.store.getExtras(id.uid) });
+      },
+
+      "POST /api/extras": async (req, res) => {
+        const id = this.requireIdentity(req);
+        if (id.kind === "gateway") this.assertSameSite(req, id);
+        const body = await readJsonBody(req, BODY_LIMIT);
+        const extras = this.store.setExtras(id.uid, body && body.extras);
+        if (this.wsHub) this.wsHub.broadcast(id.uid, this.store.getVault(id.uid).seq, id.deviceId || "web");
+        sendJson(res, 200, { extras });
       },
 
       "POST /api/vault/init": async (req, res) => {

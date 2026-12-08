@@ -112,9 +112,10 @@
       <div class="vault-layout">
         <aside class="sidebar">
           <div class="search-row">
-            <input id="q" type="search" placeholder="搜索标题 / 用户名 / 网址…" autocomplete="off" />
+            <input id="q" type="search" placeholder="搜索标题 / 用户名 / 网址 / 分类…" autocomplete="off" />
             <button id="btn-new" class="btn primary sm">＋ 新建</button>
           </div>
+          <select id="cat-filter" class="cat-filter" aria-label="按分类筛选"><option value="">全部分类</option></select>
           <div id="list" class="list"></div>
           <div class="list-foot-row">
             <span id="list-foot" class="list-foot"></span>
@@ -133,6 +134,25 @@
         <h1>设置</h1>
         <button id="btn-back" class="btn ghost sm">← 返回保险库</button>
       </div>
+
+      <h2>模板与分类</h2>
+      <p class="muted">模板是一组常用自定义字段名，套用时只补齐缺失字段，不会覆盖已填内容。分类用于把不同内容分开整合，定义与模板一样加密后随保险库同步；旧版本客户端会忽略它们。</p>
+
+      <h3 class="sub-h">字段模板</h3>
+      <div id="tpl-list" class="def-list"></div>
+      <div class="row wrap">
+        <input id="tpl-name" placeholder="模板名称，如：手机号 + 备用邮箱" />
+        <button id="tpl-create" class="btn" type="button">新建模板</button>
+      </div>
+      <div id="tpl-msg" class="msg"></div>
+
+      <h3 class="sub-h">分类</h3>
+      <div id="cat-list" class="def-list"></div>
+      <div class="row wrap">
+        <input id="cat-name" placeholder="分类名称，如：工作 / 财务 / 设备" />
+        <button id="cat-create" class="btn" type="button">新增分类</button>
+      </div>
+      <div id="cat-msg" class="msg"></div>
 
       <h2>浏览器插件配对</h2>
       <p class="muted">生成一次性配对码，在浏览器插件的「设置」页粘贴即可接入本保险库。配对码 10 分钟内有效、只能用一次。推荐直接复制「配对串」，插件会自动填好地址。</p>

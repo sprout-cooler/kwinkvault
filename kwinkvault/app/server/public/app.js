@@ -49,6 +49,9 @@ const S = {
   hashKey: null, // CryptoKey
   items: new Map(), // id -> 服务端记录（密文 + 同步元数据）
   plain: new Map(), // id -> 解密后的 payload
+  // 加密的模板与分类定义：extrasCt 是服务端原样保存的密文，extras 是解锁后的结构
+  extrasCt: null,
+  extras: { templates: [], categories: [] },
   cursor: 0,
   selectedId: null,
   ws: null,
@@ -379,9 +382,84 @@ async function enterVault(vaultKeyCrypto, hashKey, cache) {
   connectWs();
 }
 
+/* ───────────── 模板与分类定义（加密随库同步） ───────────── */
+
+const EXTRAS_AAD = "kwinkvault-extras";
+
+function emptyExtras() {
+  return { templates: [], categories: [] };
+}
+
+function normalizeExtras(raw) {
+  const e = raw && typeof raw === "object" ? raw : {};
+  return {
+    templates: Array.isArray(e.templates)
+      ? e.templates.filter((t) => t && typeof t === "object").map((t) => ({
+          name: String(t.name || "未命名模板").slice(0, 60),
+          fields: Array.isArray(t.fields)
+            ? t.fields.map((f) => String(f || "").slice(0, 60)).filter((s) => s.trim()).slice(0, 30)
+            : [],
+        }))
+      : [],
+    categories: Array.isArray(e.categories)
+      ? e.categories.map((c) => String(c || "").trim()).filter((s) => s).slice(0, 60)
+      : [],
+  };
+}
+
+async function decryptExtras(ct) {
+  if (!ct || !ct.iv || !ct.ct) return emptyExtras();
+  try {
+    const json = await VC.openString(S.vaultKey, ct, EXTRAS_AAD);
+    return normalizeExtras(JSON.parse(json));
+  } catch (e) {
+    console.warn("模板与分类定义解密失败，按空处理", e.message);
+    return emptyExtras();
+  }
+}
+
+async function applyExtrasRecord(ct) {
+  S.extrasCt = ct || null;
+  S.extras = await decryptExtras(S.extrasCt);
+  renderCategoryFilter();
+  renderList();
+}
+
+async function reloadExtras() {
+  if (!S.unlocked) return;
+  try {
+    const r = await api("GET", "/extras");
+    await applyExtrasRecord(r.extras);
+  } catch (e) {
+    console.warn("读取模板与分类失败", e.message);
+  }
+}
+
+async function saveExtras() {
+  if (!S.unlocked) throw new Error("请先解锁保险库");
+  S.extras = normalizeExtras(S.extras);
+  const ct = await VC.sealString(S.vaultKey, JSON.stringify(S.extras), EXTRAS_AAD);
+  const r = await api("POST", "/extras", { extras: ct });
+  S.extrasCt = r.extras || null;
+  renderCategoryFilter();
+  renderList();
+  if (!$("#view-settings").hidden) renderTemplateSettings();
+}
+
+function renderCategoryFilter() {
+  const sel = $("#cat-filter");
+  if (!sel) return;
+  const old = sel.value || "";
+  sel.innerHTML =
+    '<option value="">全部分类</option>' +
+    S.extras.categories.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+  sel.value = S.extras.categories.includes(old) ? old : "";
+}
+
 async function fullReload() {
   const v = await api("GET", "/vault");
   S.vault = v;
+  await applyExtrasRecord(v.extras);
   S.cursor = v.seq || 0;
   S.items.clear();
   S.plain.clear();
@@ -619,7 +697,10 @@ function connectWs() {
     ws.onmessage = (ev) => {
       try {
         const m = JSON.parse(ev.data);
-        if (m.type === "changed") pullChanges();
+        if (m.type === "changed") {
+          pullChanges();
+          reloadExtras();
+        }
       } catch (e) {
         /* ignore */
       }
@@ -664,14 +745,16 @@ function lockNow() {
 
 function filtered() {
   const q = $("#q").value.trim().toLowerCase();
+  const cat = $("#cat-filter") ? $("#cat-filter").value : "";
   const arr = [...S.plain.entries()].map(([id, p]) => ({ id, p }));
-  const hit = q
+  const byText = q
     ? arr.filter(({ p }) =>
-        [p.title, p.username, p.url, ...(Array.isArray(p.urls) ? p.urls : []), p.notes].some((x) =>
+        [p.title, p.username, p.url, ...(Array.isArray(p.urls) ? p.urls : []), p.notes, p.category].some((x) =>
           String(x || "").toLowerCase().includes(q),
         ),
       )
     : arr;
+  const hit = cat ? byText.filter(({ p }) => String(p.category || "") === cat) : byText;
   // 收藏置顶，其余按标题排序
   return hit.sort(
     (a, b) =>
@@ -691,6 +774,7 @@ function renderList() {
     el.innerHTML = `<div class="avatar">${escapeHtml(title.slice(0, 1).toUpperCase())}</div>
       <div class="meta"><div class="title"></div><div class="sub"></div></div>
       ${p.favorite ? '<span class="fav-star" title="已收藏">★</span>' : ""}
+      ${p.category ? `<span class="badge cat">${escapeHtml(p.category)}</span>` : ""}
       ${p.totp ? '<span class="badge">TOTP</span>' : ""}`;
     el.querySelector(".title").textContent = title;
     el.querySelector(".sub").textContent = p.username || p.url || "";
@@ -846,6 +930,7 @@ function renderDetail() {
       <div class="avatar">${escapeHtml(title.slice(0, 1).toUpperCase())}</div>
       <h2></h2>
     </div>
+    ${p.category ? `<div class="field"><div class="k">分类</div><div class="v plain-text">${escapeHtml(p.category)}</div></div>` : ""}
     <div class="field"><div class="k">用户名</div><div class="v" id="d-user"></div>
       <button class="mini" data-act="copy-user">复制</button></div>
     <div class="field"><div class="k">密码</div><div class="v blurred" id="d-pass"></div>
@@ -1039,9 +1124,22 @@ function closeModal() {
 document.addEventListener("keydown", (e) => e.key === "Escape" && closeModal());
 
 function openEditor(id, payload, isNew) {
-  const p = payload || { title: "", username: "", password: "", url: "", urls: [], notes: "", totp: "", custom: [] };
+  const p = payload || { title: "", username: "", password: "", url: "", urls: [], notes: "", totp: "", custom: [], category: "" };
   const m = openModal(`
     <h3>${isNew ? "新建记录" : "编辑记录"}</h3>
+    <div class="row wrap" style="gap:8px;align-items:flex-end;margin-bottom:8px">
+      <label style="flex:1;min-width:180px;margin:0">套用模板
+        <select id="e-template"><option value="">选择模板…</option>${S.extras.templates
+          .map((t, i) => `<option value="${i}">${escapeHtml(t.name)}</option>`)
+          .join("")}</select>
+      </label>
+      <button class="btn sm" id="e-apply-tpl" type="button">套用字段</button>
+    </div>
+    <label>分类
+      <select id="e-category"><option value="">未分类</option>${S.extras.categories
+        .map((c) => `<option value="${escapeHtml(c)}" ${p.category === c ? "selected" : ""}>${escapeHtml(c)}</option>`)
+        .join("")}</select>
+    </label>
     <label>标题<input id="e-title" value="${escapeHtml(p.title || "")}" /></label>
     <label>用户名 / 邮箱<input id="e-user" value="${escapeHtml(p.username || "")}" autocomplete="off" /></label>
     <label>密码
@@ -1100,6 +1198,23 @@ function openEditor(id, payload, isNew) {
   m.querySelector("#e-addf").addEventListener("click", () => {
     custom.push({ name: "", value: "" });
     renderCustom();
+  });
+  m.querySelector("#e-apply-tpl").addEventListener("click", () => {
+    const raw = m.querySelector("#e-template").value;
+    if (raw === "") return toast("请先选择一个模板", true);
+    const tpl = S.extras.templates[Number(raw)];
+    if (!tpl) return toast("请先选择一个模板", true);
+    const existing = new Set(custom.map((c) => String(c.name || "").trim()).filter(Boolean));
+    let added = 0;
+    for (const name of tpl.fields) {
+      if (existing.has(name)) continue;
+      custom.push({ name, value: "" });
+      existing.add(name);
+      added++;
+    }
+    renderCustom();
+    editorDirty = true;
+    toast(added ? `已套用「${tpl.name}」，新增 ${added} 个字段` : "模板字段都已存在，未重复添加");
   });
   // 附加网址（1.1.5）：与主网址一起构成该条目的全部可匹配站点，随密文同步
   const extraUrls = [...(Array.isArray(p.urls) ? p.urls : [])];
@@ -1244,6 +1359,7 @@ function openEditor(id, payload, isNew) {
       notes: m.querySelector("#e-notes").value,
       totp: m.querySelector("#e-totp").value.replace(/[\s-]/g, "").toUpperCase(),
       custom: custom.filter((c) => c.name || c.value),
+      category: m.querySelector("#e-category").value,
       favorite: m.querySelector("#e-fav").checked,
       updatedAtClient: new Date().toISOString(),
     };
@@ -1323,6 +1439,7 @@ function buildMergedPayload(members) {
     notes: String(pick("notes") || ""),
     totp: String(pick("totp") || "").replace(/[\s-]/g, "").toUpperCase(),
     custom: [...customMap.values()],
+    category: pick("category"),
     favorite: members.some((m) => !!m.p.favorite),
     source: "manual",
     updatedAtClient: new Date().toISOString(),
@@ -1405,6 +1522,166 @@ function openMergeModal() {
   }
 }
 
+/* ───────────── 设置页：模板与分类 ───────────── */
+
+/** 分类改名或删除时，同步改写已使用该分类的条目；每条仍走正常加密与同步链路。 */
+async function rewriteCategory(oldValue, newValue) {
+  let count = 0;
+  for (const [id, p] of [...S.plain.entries()]) {
+    if (String(p.category || "") !== oldValue) continue;
+    const next = { ...p, category: newValue || "", source: "category-change", updatedAtClient: new Date().toISOString() };
+    await saveItem(id, next);
+    count++;
+  }
+  return count;
+}
+
+function renderTemplateSettings() {
+  const box = $("#tpl-list");
+  if (!box) return;
+  box.innerHTML = S.extras.templates
+    .map(
+      (t, i) => `<span class="def-chip"><button type="button" data-tpl-edit="${i}" title="编辑模板">${escapeHtml(t.name)} · ${t.fields.length} 字段</button><button type="button" data-tpl-del="${i}" title="删除模板">×</button></span>`,
+    )
+    .join("");
+  box.querySelectorAll("[data-tpl-edit]").forEach((b) =>
+    b.addEventListener("click", () => openTemplateEditor(Number(b.dataset.tplEdit))),
+  );
+  box.querySelectorAll("[data-tpl-del]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const i = Number(b.dataset.tplDel);
+      if (!confirm(`删除模板「${S.extras.templates[i].name}」？已套用字段的条目不受影响。`)) return;
+      S.extras.templates.splice(i, 1);
+      await saveExtras();
+      toast("模板已删除");
+    }),
+  );
+}
+
+function openTemplateEditor(idx) {
+  const isNew = idx < 0;
+  const t = isNew ? { name: "", fields: [] } : S.extras.templates[idx];
+  const fields = [...t.fields];
+  const m = openModal(`
+    <h3>${isNew ? "新建" : "编辑"}字段模板</h3>
+    <label>模板名称<input id="tf-name" value="${escapeHtml(t.name)}" /></label>
+    <div id="tf-fields"></div>
+    <button class="btn sm" id="tf-add" type="button">＋ 添加字段</button>
+    <div class="modal-actions">
+      <button class="btn" id="tf-cancel" type="button">取消</button>
+      <button class="btn primary" id="tf-save" type="button">保存</button>
+    </div>
+    <div class="err" id="tf-err"></div>`);
+  const renderFields = () => {
+    m.querySelector("#tf-fields").innerHTML = fields
+      .map(
+        (f, i) => `<div class="row"><label style="flex:1;margin:0">字段名 ${i + 1}<input data-tf="${i}" value="${escapeHtml(f)}" /></label><button class="mini" data-tfx="${i}" type="button">移除</button></div>`,
+      )
+      .join("");
+    m.querySelectorAll("[data-tf]").forEach((el) =>
+      el.addEventListener("input", () => (fields[Number(el.dataset.tf)] = el.value)),
+    );
+    m.querySelectorAll("[data-tfx]").forEach((el) =>
+      el.addEventListener("click", () => {
+        fields.splice(Number(el.dataset.tfx), 1);
+        renderFields();
+      }),
+    );
+  };
+  renderFields();
+  m.querySelector("#tf-add").addEventListener("click", () => {
+    fields.push("");
+    renderFields();
+  });
+  m.querySelector("#tf-cancel").addEventListener("click", closeModal);
+  m.querySelector("#tf-save").addEventListener("click", async () => {
+    const name = m.querySelector("#tf-name").value.trim() || "未命名模板";
+    const clean = fields.map((f) => String(f || "").trim()).filter(Boolean);
+    const err = m.querySelector("#tf-err");
+    if (!clean.length) {
+      err.textContent = "模板至少需要 1 个字段名";
+      return;
+    }
+    const btn = m.querySelector("#tf-save");
+    btn.disabled = true;
+    try {
+      if (isNew) S.extras.templates.push({ name, fields: clean });
+      else S.extras.templates[idx] = { name, fields: clean };
+      await saveExtras();
+      closeModal();
+      toast("模板已保存并同步");
+    } catch (e) {
+      err.textContent = "保存失败：" + e.message;
+      btn.disabled = false;
+    }
+  });
+}
+
+function renderCategorySettings() {
+  const box = $("#cat-list");
+  if (!box) return;
+  box.innerHTML = S.extras.categories
+    .map(
+      (c, i) => `<span class="def-chip"><button type="button" data-cat-edit="${i}" title="重命名">${escapeHtml(c)}</button><button type="button" data-cat-del="${i}" title="删除">×</button></span>`,
+    )
+    .join("");
+  box.querySelectorAll("[data-cat-edit]").forEach((b) =>
+    b.addEventListener("click", () => openCategoryEditor(Number(b.dataset.catEdit))),
+  );
+  box.querySelectorAll("[data-cat-del]").forEach((b) =>
+    b.addEventListener("click", async () => {
+      const i = Number(b.dataset.catDel);
+      const old = S.extras.categories[i];
+      if (!confirm(`删除分类「${old}」？使用该分类的条目会变为未分类，条目本身不会被删除。`)) return;
+      S.extras.categories.splice(i, 1);
+      await saveExtras();
+      const n = await rewriteCategory(old, "");
+      renderCategorySettings();
+      toast(`分类已删除，${n} 条记录已变为未分类`);
+    }),
+  );
+}
+
+function openCategoryEditor(idx) {
+  const old = S.extras.categories[idx];
+  const m = openModal(`
+    <h3>重命名分类</h3>
+    <label>分类名称<input id="cf-name" value="${escapeHtml(old)}" /></label>
+    <div class="modal-actions">
+      <button class="btn" id="cf-cancel" type="button">取消</button>
+      <button class="btn primary" id="cf-save" type="button">保存</button>
+    </div>
+    <div class="err" id="cf-err"></div>`);
+  m.querySelector("#cf-cancel").addEventListener("click", closeModal);
+  m.querySelector("#cf-save").addEventListener("click", async () => {
+    const next = m.querySelector("#cf-name").value.trim();
+    if (!next) return (m.querySelector("#cf-err").textContent = "分类名称不能为空");
+    if (next !== old && S.extras.categories.includes(next)) {
+      return (m.querySelector("#cf-err").textContent = "该分类已存在");
+    }
+    S.extras.categories[idx] = next;
+    await saveExtras();
+    const n = await rewriteCategory(old, next);
+    renderCategorySettings();
+    closeModal();
+    toast(`分类已重命名，${n} 条记录已更新`);
+  });
+}
+
+$("#tpl-create").addEventListener("click", () => openTemplateEditor(-1));
+$("#cat-create").addEventListener("click", async () => {
+  const input = $("#cat-name");
+  const name = input.value.trim();
+  if (!name) return toast("请先填写分类名称", true);
+  if (S.extras.categories.includes(name)) return toast("该分类已存在", true);
+  S.extras.categories.push(name);
+  input.value = "";
+  await saveExtras();
+  renderCategorySettings();
+  toast("分类已新增并同步");
+});
+$("#cat-filter").addEventListener("change", renderList);
+
 /* ───────────── 设置页 ───────────── */
 
 $("#btn-new").addEventListener("click", () => openEditor(VC.newUuid(), null, true));
@@ -1419,6 +1696,8 @@ $("#btn-settings").addEventListener("click", () => {
     show("view-settings");
     loadDevices();
     refreshRecoveryState();
+    renderTemplateSettings();
+    renderCategorySettings();
   }
 });
 $("#btn-back").addEventListener("click", () => show("view-vault"));
@@ -1591,11 +1870,11 @@ $("#bk-cipher").addEventListener("click", async () => {
 
 $("#bk-plain").addEventListener("click", () => {
   if (!confirm("导出包含全部明文密码的 CSV？请确认存放位置安全。")) return;
-  const rows = [["title", "username", "password", "url", "totp", "notes"]];
+  const rows = [["title", "username", "password", "url", "totp", "notes", "category"]];
   for (const p of S.plain.values()) {
     // url 列包含全部网址（主网址在前，附加网址用 "; " 连接），导入回读时取第一个也能用
     const allUrls = [p.url, ...(Array.isArray(p.urls) ? p.urls : [])].filter(Boolean).join("; ");
-    rows.push([p.title, p.username, p.password, allUrls, p.totp, p.notes].map((x) => `"${String(x || "").replace(/"/g, '""')}"`));
+    rows.push([p.title, p.username, p.password, allUrls, p.totp, p.notes, p.category].map((x) => `"${String(x || "").replace(/"/g, '""')}"`));
   }
   download(`kwinkvault-plain-${new Date().toISOString().slice(0, 10)}.csv`, "\ufeff" + rows.map((r) => r.join(",")).join("\r\n"), "text/csv");
   toast("明文 CSV 已导出，请立即妥善保管", true);
@@ -1629,6 +1908,8 @@ $("#bk-import").addEventListener("change", async (ev) => {
     for (let i = 0; i < ops.length; i += 100) {
       await pushOps(ops.slice(i, i + 100));
     }
+    // 模板与分类定义也随密文备份一起恢复；旧备份没有这个字段时保持现状
+    if (data.vault.extras) await api("POST", "/extras", { extras: data.vault.extras });
     await fullReload();
     msg.textContent = `✅ 已导入 ${ops.length} 条记录（内容相同的记录会自动去重）`;
   } catch (e) {

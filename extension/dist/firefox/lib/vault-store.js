@@ -133,6 +133,9 @@
         vaultKeyB64: s.vaultKeyB64 || null,
         items: s.items || {},
         plain: s.plain || {},
+        // 模板与分类定义：extrasCt 为服务端原样保存的密文，extras 为解锁后的明文结构
+        extrasCt: s.extrasCt || null,
+        extras: s.extras || { templates: [], categories: [] },
         // 修改历史（1.2.4）：{ [id]: [{hid,savedAt,by,ct:{iv,ct}}] }，ct 用保险库密钥加密，
         // 锁定后没有 vaultKeyB64 无法解密，与明文缓存同生命周期管理
         history: s.history || {},
@@ -163,6 +166,8 @@
         vaultMeta: null,
         items: {},
         plain: {},
+        extrasCt: null,
+        extras: { templates: [], categories: [] },
         history: {},
         cursor: 0,
         pending: [],
@@ -174,7 +179,7 @@
 
     async lock() {
       const s = await this.readState();
-      await this.writeState({ vaultKeyB64: null, plain: {} });
+      await this.writeState({ vaultKeyB64: null, plain: {}, extras: { templates: [], categories: [] } });
       return s;
     },
 

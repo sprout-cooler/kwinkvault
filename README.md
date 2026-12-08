@@ -4,7 +4,7 @@
 
 **端到端加密的密码管理器 —— 主密码永不离开你的设备**
 
-`NAS 应用 v1.2.4` · `浏览器插件 v1.3.3` · `Docker 镜像 kwink/kwinkvault:1.2.4` · `零第三方依赖`
+`NAS 应用 v1.2.7` · `浏览器插件 v1.3.4` · `Docker 镜像 kwink/kwinkvault:1.2.7` · `零第三方依赖`
 
 一个服务端 + 一个浏览器插件，覆盖建库、自动填充、登录捕获与多端增量同步。
 服务端只保存密文：没有标题、没有用户名、没有网址，解不开任何一条记录。
@@ -29,7 +29,7 @@
 | 插件连接 | 容器 `39231` 端口，Bearer 设备令牌 | 同一端口，Bearer 设备令牌 |
 | 身份来源 | `VAULT_ADMIN_PASSWORD` 管理口令 → HttpOnly 会话 | 统一网关注入的 `X-Trim-Userid`（按 NAS 用户隔离） |
 | 数据落点 | 卷 `/data`（纯密文） | `/var/apps/kwinkvault/var/data`（升级保留） |
-| 交付物 | Docker Hub 镜像 `kwink/kwinkvault:1.2.4`，或源码 `Dockerfile` + `docker-compose.yml` | `releases/kwinkvault_1.2.4_all_20261108.fpk` |
+| 交付物 | Docker Hub 镜像 `kwink/kwinkvault:1.2.7`，或源码 `Dockerfile` + `docker-compose.yml` | `releases/kwinkvault_1.2.7_all_20261208.fpk` |
 
 > [!CAUTION]
 > **两种形态只能选其一，不能同时部署、不能互为备份、不能混用。**
@@ -100,7 +100,7 @@ docker run -d --name kwinkvault --restart unless-stopped \
   -p 8080:8080 -p 39231:39231 \
   -e VAULT_ADMIN_PASSWORD='换成一串强口令' \
   -v kwinkvault-data:/data \
-  kwink/kwinkvault:1.2.4
+  kwink/kwinkvault:1.2.7
 # 浏览器打开 http://<主机IP>:8080 → 输入管理口令 → 创建保险库 → 保存恢复码
 ```
 
@@ -124,7 +124,7 @@ docker compose -f docker-compose.hub.yml up -d
 
 **fnOS**
 
-从 `releases/` 取 `kwinkvault_1.2.4_all_20261108.fpk` → 应用中心「手动安装」→ 桌面打开 → 创建保险库 → 保存恢复码。
+从 `releases/` 取 `kwinkvault_1.2.7_all_20261208.fpk` → 应用中心「手动安装」→ 桌面打开 → 创建保险库 → 保存恢复码。
 
 两种形态后续都走同一套：[安装插件并配对](#pair) → [日常使用](#usage)。
 
@@ -145,16 +145,16 @@ docker compose -f docker-compose.hub.yml up -d
 
 **方式 A · 官方预构建镜像（推荐）**
 
-镜像 `kwink/kwinkvault:1.2.4`（同时发布 `latest`），`linux/amd64`，压缩后约 59 MB，
+镜像 `kwink/kwinkvault:1.2.7`（同时发布 `latest`），`linux/amd64`，压缩后约 59 MB，
 基于 `node:22-alpine`，以非 root 用户 `node` 运行，内置健康检查。不需要源码，也不需要本地装 Node。
-两个 tag 当前 digest 均为 `sha256:02ec85686af9411cd0b975b72c12328f052424ef487597cff281e3ce968dcf28`。
+两个 tag 当前 digest 均为 `sha256:ac307a874026909735dd13dbc9eaacdba69716892144285c610ccfa0d2786b11`。
 
 ```bash
 docker run -d --name kwinkvault --restart unless-stopped \
   -p 8080:8080 -p 39231:39231 \
   -e VAULT_ADMIN_PASSWORD='换成一串强口令' \
   -v kwinkvault-data:/data \
-  kwink/kwinkvault:1.2.4
+  kwink/kwinkvault:1.2.7
 ```
 
 或用随仓库提供的 Compose 文件（**自包含，不读 `.env`**，不本地构建）：
@@ -166,7 +166,7 @@ docker compose -f docker-compose.hub.yml ps
 # 浏览器打开 http://<主机IP>:18080
 ```
 
-`docker-compose.hub.yml` 里所有值都是直接写死的：`image: kwink/kwinkvault:1.2.4`、
+`docker-compose.hub.yml` 里所有值都是直接写死的：`image: kwink/kwinkvault:1.2.7`、
 端口 `18080:8080` 与 `39231:39231`、管理口令、会话时长、`./data:/data` 数据卷。
 改端口 / 口令 / 版本一律直接编辑这个文件再重跑 `up -d`；源码构建版 `docker-compose.yml`
 仍使用 `.env`，两个文件互不影响、共用同一份 `./data/`。
@@ -259,7 +259,7 @@ data/
 | 改管理口令 | 官方镜像版改 `docker-compose.hub.yml` 的 `VAULT_ADMIN_PASSWORD_HASH`（须为 64 位十六进制）→ `-f docker-compose.hub.yml up -d`；源码版改 `.env` 的 `VAULT_ADMIN_PASSWORD` → `up -d`（旧会话立刻失效） |
 | 备份 | `docker compose stop && tar czf kv-backup.tgz data/ && docker compose start` |
 | 停止 / 卸载 | `docker compose down`（**不会删除** `./data/`；要彻底删除才手动删目录） |
-| 健康检查 | `curl http://127.0.0.1:18080/api/health`（官方镜像 Compose 默认端口；`docker run` 与源码版为 8080）→ `{"ok":true,"version":"1.2.4",...}` |
+| 健康检查 | `curl http://127.0.0.1:18080/api/health`（官方镜像 Compose 默认端口；`docker run` 与源码版为 8080）→ `{"ok":true,"version":"1.2.7",...}` |
 
 > [!WARNING]
 > `docker compose down -v`、`docker volume prune`、删除 `./data/` 都会导致**数据不可恢复**（除非另有导出的密文备份）。
@@ -341,7 +341,7 @@ server {
 > 安装前确认这台 NAS 上**没有运行 KwinkVault 的 Docker 容器**：两种形态只选其一，见[为什么不能兼用](#exclusive)。
 > 已用 Docker 的请先在原容器导出明文 CSV，卸载/停用后再按本章安装。
 
-1. 取包：`releases/kwinkvault_1.2.4_all_20261108.fpk`（版本化归档，只新增不覆盖）
+1. 取包：`releases/kwinkvault_1.2.7_all_20261208.fpk`（版本化归档，只新增不覆盖）
 2. fnOS 应用中心 → **手动安装** → 选择该 fpk
 3. 桌面打开「KwinkVault 密码管理器」→ 设置主密码 → **离线保存恢复码**
 4. 插件配对见下一节；配对串里的地址是 `http://<NAS-IP>:39231`（设备直连端口），**应用路径留空**
@@ -360,13 +360,13 @@ server {
 
 ### 5.1 安装
 
-`releases/` 下有现成的三端 zip（版本 `1.3.3`），也可自行 `cd extension && node build.js` 构建。
+`extension/dist/` 下有现成的三端 zip（版本 `1.3.4`），也可自行 `cd extension && node build.js` 构建。
 
 | 浏览器 | 本地加载 | 商店包 |
 |---|---|---|
-| Chrome | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.3_20261024.zip` |
-| Edge | `edge://extensions` → 开发人员模式 → 加载解压缩 | `kwinkvault-edge-1.3.3_20261024.zip` |
-| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入 | `kwinkvault-firefox-1.3.3_20261024.zip` |
+| Chrome | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.4.zip` |
+| Edge | `edge://extensions` → 开发人员模式 → 加载解压缩 | `kwinkvault-edge-1.3.4.zip` |
+| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入 | `kwinkvault-firefox-1.3.4.zip` |
 
 ### 5.2 一键配对（推荐）
 
@@ -411,6 +411,8 @@ Web 端首次打开点「创建保险库」：设置主密码 → 选派生强�
 ### 6.2 条目管理
 
 - **新建 / 编辑**：标题、用户名、密码、备注、TOTP、自定义字段
+- **字段模板（1.2.7 新增）**：设置页定义一组常用自定义字段名；新建或编辑条目时一键套用，只补齐缺失字段，不覆盖已填内容。模板定义加密后随保险库跨端同步，浏览器插件也能套用
+- **分类（1.2.7 新增）**：每条记录可归入一个分类；列表可按分类筛选，关键词搜索覆盖分类名，分类改名或删除会同步改写相关条目。分类与模板一样加密随库同步，并进入本应用 CSV 的 `category` 列
 - **多个网址**：条目编辑页点「＋ 添加网址」，同一账密适用于多个站点时不再重复建条目；CSV 导入导出、搜索、填充匹配全部覆盖多网址
 - **查重合并**：插件弹窗右上角或 Web 端列表底部「查重合并」，把用户名+密码完全相同的条目归组，网址归拢到最早创建的那条，其余删除（修改历史可恢复）
 - **搜索**：标题 / 用户名 / 网址
@@ -513,7 +515,7 @@ Web 端变更由 WebSocket 推 seq 信号触发，插件由定时拉取触发（
 |---|---|---|---|
 | 1 | `cp .env.example .env`，改好口令，`docker compose up -d --build`，再 `docker compose ps` | STATUS 为 `Up (healthy)`；`logs` 有「独立部署模式已启用」 | `docker compose logs vault` 全文 |
 | 2 | 浏览器打开 `http://<局域网IP>:8080` | 出现「登录管理界面」，页面样式完整 | 截图 + 浏览器 Console 报错 |
-| 3 | 输入管理口令登录 | 进入保险库界面，顶栏显示版本号 v1.2.4 与「退出」按钮 | 截图 + Console 报错 |
+| 3 | 输入管理口令登录 | 进入保险库界面，顶栏显示版本号 v1.2.7 与「退出」按钮 | 截图 + Console 报错 |
 | 4 | 首次创建保险库，抄下恢复码 | 创建成功，解锁后能新建条目 | 截图 + 报错原文 |
 | 5 | 局域网 IP（非 localhost）下解锁 | 显示「正在派生密钥…」，1–3 秒后正常解锁 | 截图 + 耗时描述 |
 | 6 | 设置 → 生成配对码 → 复制配对串 → 粘进插件设置页 | 插件状态变绿「已同步」，Web 端设备列表出现新设备 | 插件 options 页 Console 输出 + 配对串（可隐去 code） |
@@ -521,7 +523,7 @@ Web 端变更由 WebSocket 推 seq 信号触发，插件由定时拉取触发（
 | 8 | `docker compose restart` 后刷新 Web 与插件 | Web 需重新输管理口令；**插件无需重新配对**且数据完整 | `docker compose logs vault` + 插件状态截图 |
 | 9 | 改 `.env` 的 `DEVICE_PORT` 为非 39231 后重建，重新生成配对串 | 配对串里的端口与新宿主端口一致，插件能配对 | 新旧配对串（隐去 code）+ `.env` 端口项 |
 | 10 | fnOS 装 1.2.4 fpk（回归） | 桌面打开正常、原数据完整、插件无需重新配对 | `/var/apps/kwinkvault/var/app.log` + 截图 |
-| 11 | 在**另一台没构建过镜像、且没有 `.env` 的机器**上 `docker pull kwink/kwinkvault:1.2.4`，把 `docker-compose.hub.yml` 里的 `VAULT_ADMIN_PASSWORD_HASH`（占位值 64 个 0）换成自己口令的 sha256，再 `docker compose -f docker-compose.hub.yml up -d`，浏览器开 `http://<局域网IP>:18080` | 匿名拉取成功、无需 `.env` 即可启动、容器 `Up (healthy)`、`/api/health` 返回 `v1.2.4`、管理口令能登录；`docker image inspect kwink/kwinkvault:1.2.4 --format '{{json .RepoDigests}}'` 的 digest 与手册 3.2 一致 | `docker pull` 完整输出 + `docker compose -f docker-compose.hub.yml config` + `logs vault` 全文 |
+| 11 | 在**另一台没构建过镜像、且没有 `.env` 的机器**上 `docker pull kwink/kwinkvault:1.2.7`，把 `docker-compose.hub.yml` 里的 `VAULT_ADMIN_PASSWORD_HASH`（占位值 64 个 0）换成自己口令的 sha256，再 `docker compose -f docker-compose.hub.yml up -d`，浏览器开 `http://<局域网IP>:18080` | 匿名拉取成功、无需 `.env` 即可启动、容器 `Up (healthy)`、`/api/health` 返回 `v1.2.7`、管理口令能登录；`docker image inspect kwink/kwinkvault:1.2.7 --format '{{json .RepoDigests}}'` 的 digest 与手册 3.2 一致 | `docker pull` 完整输出 + `docker compose -f docker-compose.hub.yml config` + `logs vault` 全文 |
 | 12 | 在宿主 `8080` 已被占用的机器上，先 `docker rm -f kwinkvault` 清掉失败残留，再改用 `-p 18080:8080 -p 39231:39231` 启动（`docker-compose.hub.yml` 默认就是 18080，无需改配置），浏览器开 `http://<局域网IP>:18080`，最后用该容器生成配对串配对插件 | 容器 `Up (healthy)`、Web 管理口令可登录、配对串里的设备端口仍是 `39231`、插件状态变绿 | `docker ps -a` 输出 + `docker logs kwinkvault` 全文 + 浏览器 Console 报错 |
 
 ---
@@ -612,7 +614,7 @@ node tools/build-fpk.js
 ### 10.4 版本与产物规则
 
 - 每次 `node tools/build-fpk.js` 自动递增 `manifest.version`（默认 patch），同步更新 `lib/api.js` 的 `APP_VERSION`；版本号与 Git tag 强绑定，已存在的 tag 直接拒绝复用
-- **NAS 应用版本（当前 1.2.4）与插件版本（当前 1.3.3）独立演进**，允许不同
+- **NAS 应用版本（当前 1.2.7）与插件版本（当前 1.3.4）独立演进**，允许不同
 - 所有 `.fpk` / 插件 zip 只落 `releases/`，命名 `<appname>_<version>_<platform>_<日期>.fpk`，**只新增不覆盖**
 - 每次构建追加一条 `releases/build-log.json`；版本化产物与构建记录须提交 Git 留档
 - 常用参数：`--bump minor` / `--set-version X.Y.Z` / `--tag` / `--check` / `--no-bump`
@@ -625,16 +627,19 @@ node tools/build-fpk.js
 | 独立模式冒烟 `tools/test-standalone.mjs` | 35 通过 / 0 失败（含伪造 X-Trim 头、跨端口提权、缺口令拒绝启动、限流） |
 | fnOS 原生回归 `tools/smoke-test.mjs` | 39 通过 / 0 失败 |
 | 网关链路 `tools/test-gateway.mjs`（含活体） | 23 通过 / 0 失败 |
-| 加密 / CSV / 无 WebCrypto / shim 单测 | 43 / 36 / 22 / 35 通过，0 失败 |
-| Docker 镜像构建 | 成功：实测拉取官方 `node:22-alpine` 并完成构建（上一轮的 Hub 502 已恢复），产物 `linux/amd64`、非 root、OCI 元数据齐全；构建上下文 268KB |
-| 官方镜像发布 | `kwink/kwinkvault:1.2.4` 与 `:latest` 已推送 Docker Hub 公开仓库，digest `sha256:02ec8568…cf28`；删掉本地镜像后**匿名实拉成功**，拉回 digest 一致、镜像可运行（Node v22.23.4） |
+| 加密 / CSV / 无 WebCrypto / shim 单测 | 43 / 37 / 22 / 35 通过，0 失败 |
+| 模板与分类新增验证 | `tools/test-extras.mjs` 9 通过 / 0 失败；`tools/test-extras-api.mjs` 13 通过 / 0 失败（含未登录、Cookie 跨端口无效、非法密文 400、密文落盘不含明文）；本地浏览器 E2E 实测模板新建、套用两个字段、分类新建、条目保存与分类筛选均通过 |
+| Docker 镜像构建 | 成功：实测拉取官方 `node:22-alpine` 并完成构建，产物 `linux/amd64`、非 root、OCI 元数据齐全；构建上下文 156.39kB |
+| 官方镜像发布（1.2.7） | `kwink/kwinkvault:1.2.7` 与 `:latest` 已推送 Docker Hub 公开仓库，两者 digest 同为 `sha256:ac307a874026909735dd13dbc9eaacdba69716892144285c610ccfa0d2786b11`；版本由 `kwinkvault/manifest` 读取，未手写 |
+| 官方镜像发布（历史 1.2.4） | `kwink/kwinkvault:1.2.4` 与 `:latest` 曾推送 Docker Hub 公开仓库，digest `sha256:02ec8568…cf28`；当时删掉本地镜像后匿名实拉成功、镜像可运行（Node v22.23.4） |
 | 最终镜像容器级安全断言 | 未登录 API 401 / 伪造 `X-Trim-Userid` 401 / 错口令 401 / 设备端口不认 Web 会话 Cookie 401 / 未登录首页返回登录页 / 正确口令 200 且 `Set-Cookie: HttpOnly; SameSite=Lax` —— 6 项全通过 |
 | 宿主 8080 冲突解法 | 本机实测：8080 被另一容器占用时，改用 `-p 18084:8080 -p 39231:39231` 启动成功；health 返回 `v1.2.4`、管理口令登录 200、设备端口仍监听 39231（配对串无需改动） |
 | `docker compose up -d --build` 主路径 | 实测通过：`config` 变量展开正确（`BASE_IMAGE` / `DEVICE_EXTERNAL_PORT` / 端口映射），容器启动后 health 返回 `v1.2.4`，管理口令登录 200 |
 | `docker compose -f docker-compose.hub.yml up -d` | 实测通过：先删除本地 `1.2.4` 镜像，compose 自动从 Docker Hub 拉取；容器 health 返回 `v1.2.4`，管理口令登录 200 |
 | hub Compose 自包含改造（不依赖 `.env`） | 实测通过：项目目录无 `.env`、清空全部相关环境变量后 `config` 展开无 `${}` 残留；直接 `up -d` 容器 `Up (healthy)`，health 返回 `v1.2.4`、占位口令登录 200 且 `Set-Cookie: HttpOnly; SameSite=Lax`、未登录 API 401、设备端口不认 Web 会话 401 |
 | 容器内协议级冒烟 | 13 通过 / 0 失败；容器 `healthy`；`/data/vaults/uid-standalone/vault.json` 正常落盘 |
-| fpk 包内自检 | v1.2.4、`APP_VERSION=1.2.4`、`standalone-auth.js` 与 `login.html` 均打进包内 |
+| fpk 包内自检（1.2.7） | `releases/kwinkvault_1.2.7_all_20261208.fpk` 已生成；`APP_VERSION=1.2.7` 与 manifest 一致，包内 `standalone-auth.js`、`login.html` 与加密兜底均在位 |
+| fpk 包内自检（历史 1.2.4） | v1.2.4、`APP_VERSION=1.2.4`、`standalone-auth.js` 与 `login.html` 均打进包内 |
 
 ---
 

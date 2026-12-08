@@ -671,13 +671,17 @@ async function handleMessage(msg, sender) {
         urls: Array.isArray(p.urls) ? p.urls : [],
         hasTotp: !!p.totp,
         favorite: !!p.favorite,
+        category: String(p.category || ""),
       }));
       if (q) {
-        // 搜索范围覆盖全部网址（主网址 + 附加网址）
+        // 搜索范围覆盖全部网址（主网址 + 附加网址）与分类
         list = list.filter((it) =>
-          [it.title, it.username, it.url, ...it.urls].some((x) => String(x || "").toLowerCase().includes(q)),
+          [it.title, it.username, it.url, ...it.urls, it.category].some((x) =>
+            String(x || "").toLowerCase().includes(q),
+          ),
         );
       }
+      if (msg.category) list = list.filter((it) => it.category === String(msg.category));
       // 本站置顶（1.2.9；1.3.0 加端口粒度）：popup 传入当前标签页 URL，
       // 同注册域（含 www/子域变体）的条目排最前，其中 host+端口完全一致的再靠前；
       // 拿不到 pageUrl 时行为与旧版一致
@@ -719,6 +723,28 @@ async function handleMessage(msg, sender) {
         );
       }
       return { items: list.slice(0, 100) };
+    }
+
+    case "GET_EXTRAS": {
+      return { extras: s.extras || { templates: [], categories: [] } };
+    }
+
+    case "SAVE_EXTRAS": {
+      try {
+        if (!VaultStore.isUnlocked(s)) return { error: "保险库未解锁" };
+        const keys = await VaultStore.restoreKeys(s);
+        const raw = msg.extras && typeof msg.extras === "object" ? msg.extras : {};
+        const clean = {
+          templates: Array.isArray(raw.templates) ? raw.templates : [],
+          categories: Array.isArray(raw.categories) ? raw.categories : [],
+        };
+        const ct = await VaultCrypto.sealString(keys.vaultKeyCrypto, JSON.stringify(clean), "kwinkvault-extras");
+        const r = await NasClient.saveExtras(s.config, ct);
+        await VaultStore.writeState({ extrasCt: r.extras || ct, extras: clean });
+        return { ok: true };
+      } catch (e) {
+        return { error: e.message };
+      }
     }
 
     case "GET_ITEM": {
@@ -873,6 +899,7 @@ function buildMergedPayload(members) {
     notes: String(pick("notes") || ""),
     totp: String(pick("totp") || "").replace(/[\s-]/g, "").toUpperCase(),
     custom: [...customMap.values()],
+    category: pick("category"),
     favorite: members.some((m) => !!m.p.favorite),
     source: "manual",
     updatedAtClient: new Date().toISOString(),

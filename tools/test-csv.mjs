@@ -109,7 +109,7 @@ check("带空格的密钥被归一化", r3.items[1].totp === "JBSWY3DPEHPK3PXP",
 
 console.log("\n▶ 7. 导出");
 
-const items = [{ title: "GitHub", username: "kwink", password: "p,1", url: "https://gh.com", totp: "JBSWY3DP", notes: "n", favorite: true }];
+const items = [{ title: "GitHub", username: "kwink", password: "p,1", url: "https://gh.com", totp: "JBSWY3DP", notes: "n", category: "工作", favorite: true }];
 const e1 = Csv.parseCsv(Csv.exportCsv(items, "bitwarden"));
 check("Bitwarden 导出表头正确", e1[0][9] === "login_totp", e1[0]);
 // 列序：0 folder,1 favorite,2 type,3 name,4 notes,5 fields,6 login_uri,7 login_username,8 login_password,9 login_totp
@@ -125,14 +125,20 @@ check("Chrome 导出表头正确", e2[0].join(",") === "name,url,username,passwo
 check("Chrome 导出值正确", e2[1][0] === "GitHub" && e2[1][3] === "p,1", e2[1]);
 
 const e3 = Csv.parseCsv(Csv.exportCsv(items, "kwinkvault"));
-check("本应用导出表头正确", e3[0].join(",") === "title,username,password,url,totp,notes", e3[0]);
+check("本应用导出表头正确", e3[0].join(",") === "title,username,password,url,totp,notes,category", e3[0]);
+check("本应用导出保留分类列", e3[1][6] === "工作", e3[1]);
 
 console.log("\n▶ 8. 导出→导入闭环（迁移不丢数据）");
 
 for (const fmt of ["bitwarden", "chrome", "kwinkvault"]) {
   const text = Csv.exportCsv(items, fmt);
   const r = Csv.importCsv(text);
-  const ok = r.ok && r.items.length === 1 && r.items[0].title === "GitHub" && r.items[0].password === "p,1";
+  const ok =
+    r.ok &&
+    r.items.length === 1 &&
+    r.items[0].title === "GitHub" &&
+    r.items[0].password === "p,1" &&
+    (fmt !== "kwinkvault" || r.items[0].category === "工作");
   check(`导出为 ${fmt} 再导入，内容无损`, ok, r.ok ? r.items[0] : r.error);
 }
 

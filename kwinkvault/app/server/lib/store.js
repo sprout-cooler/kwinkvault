@@ -45,6 +45,9 @@ function emptyVault(uid) {
     // 恢复码包裹：服务端同样只持有密文，恢复码明文从不上传
     recovery: null,
     items: {},
+    // 模板与分类定义：整包加密后由服务端原样保存，服务端从不解析明文。
+    // 旧客户端会忽略这个未知字段，因此无需提升 schema。
+    extras: null,
     seq: 0,
     opLog: [],
     idempotency: {},
@@ -347,6 +350,8 @@ class Store {
       // 恢复码包裹（密文）。前端「忘记主密码」时需要在本地用它解开 vaultKey
       hasRecovery: !!v.recovery,
       recovery: v.recovery,
+      // 加密的模板/分类定义；旧客户端忽略该字段
+      extras: v.extras || null,
       seq: v.seq,
       updatedAt: v.updatedAt,
       itemCount: Object.values(v.items).filter((i) => !i.deleted).length,
@@ -358,6 +363,36 @@ class Store {
       ...this.publicVault(v),
       items: Object.values(v.items),
     };
+  }
+
+  /**
+   * 读取加密的模板/分类定义。服务端只校验外壳，绝不解密。
+   */
+  getExtras(uid) {
+    return this.getVault(uid).extras || null;
+  }
+
+  /**
+   * 写入加密的模板/分类定义。
+   * 外壳与 item.ct 同构：{ iv, ct }，大小上限复用单条密文限制。
+   */
+  setExtras(uid, extras) {
+    if (extras === null || extras === undefined) {
+      const v = this.getVault(uid);
+      v.extras = null;
+      this.scheduleVaultSave(uid, 0);
+      return null;
+    }
+    if (typeof extras !== "object" || typeof extras.iv !== "string" || typeof extras.ct !== "string") {
+      throw Object.assign(new Error("BAD_CIPHER"), { statusCode: 400 });
+    }
+    if (extras.ct.length > MAX_CT_CHARS || extras.iv.length > 64) {
+      throw Object.assign(new Error("CIPHER_TOO_LARGE"), { statusCode: 413 });
+    }
+    const v = this.getVault(uid);
+    v.extras = { iv: extras.iv, ct: extras.ct };
+    this.scheduleVaultSave(uid, 0);
+    return v.extras;
   }
 
   /* ---------- 校验与同步 ---------- */

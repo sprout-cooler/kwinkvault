@@ -93,8 +93,8 @@
   const FORMATS = {
     kwinkvault: {
       label: "KwinkVault 明文 CSV",
-      columns: ["title", "username", "password", "url", "totp", "notes"],
-      map: { title: ["title"], username: ["username"], password: ["password"], url: ["url"], totp: ["totp"], notes: ["notes"] },
+      columns: ["title", "username", "password", "url", "totp", "notes", "category"],
+      map: { title: ["title"], username: ["username"], password: ["password"], url: ["url"], totp: ["totp"], notes: ["notes"], category: ["category"] },
       detect: ["title", "username", "password"],
     },
     bitwarden: {
@@ -208,6 +208,7 @@
           notes: notes || `[${type}] 非登录条目，原内容未完整迁移`,
           totp: "",
           custom: [],
+          category: "",
           updatedAtClient: new Date().toISOString(),
         });
         continue;
@@ -223,6 +224,7 @@
         notes,
         totp: normalizeTotp(totp),
         custom: [],
+        category: pick(row, detected.colIndex, "category"),
         updatedAtClient: new Date().toISOString(),
       });
     }
@@ -284,7 +286,7 @@
       } else if (fmtKey === "chrome") {
         rows.push([get("title"), get("url"), get("username"), get("password"), get("notes")]);
       } else {
-        rows.push([get("title"), get("username"), get("password"), get("url"), get("totp"), get("notes")]);
+        rows.push([get("title"), get("username"), get("password"), get("url"), get("totp"), get("notes"), get("category")]);
       }
     }
     return toCsv(rows);

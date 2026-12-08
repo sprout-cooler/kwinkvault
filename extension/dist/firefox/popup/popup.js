@@ -123,7 +123,8 @@ function renderLocked(st, pending) {
 function renderVault(st, pending) {
   view.innerHTML = `
     <div id="save-slot"></div>
-    <div class="searchrow"><input type="search" id="q" placeholder="搜索标题 / 用户名 / 网址…" autocomplete="off" /></div>
+    <div class="searchrow"><input type="search" id="q" placeholder="搜索标题 / 用户名 / 网址 / 分类…" autocomplete="off" /></div>
+    <select id="cat-filter" aria-label="按分类筛选"><option value="">全部分类</option></select>
     <div id="list"></div>
     <div class="meta" id="meta"></div>`;
 
@@ -136,11 +137,21 @@ function renderVault(st, pending) {
 
   const list = $("#list");
   const q = $("#q");
+  const catSel = $("#cat-filter");
+  send({ type: "GET_EXTRAS" })
+    .then((r) => {
+      const cats = (r && r.extras && r.extras.categories) || [];
+      catSel.innerHTML =
+        '<option value="">全部分类</option>' +
+        cats.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+      catSel.addEventListener("change", draw);
+    })
+    .catch(() => {});
 
   async function draw() {
     if (totpTimer) clearInterval(totpTimer); // 列表重绘时停掉上一个倒计时，避免定时器泄漏
     // pageUrl：后台按「同注册域」给本站条目置顶（1.2.9），没有就退化为普通排序
-    const r = await send({ type: "SEARCH", query: q.value, pageUrl: PAGE_URL });
+    const r = await send({ type: "SEARCH", query: q.value, category: catSel.value, pageUrl: PAGE_URL });
     list.innerHTML = "";
     // 本站置顶 → 同端口更靠前 → 收藏置顶（后台已按此排序；这里稳定重排兼容
     // pageUrl 拿不到的情况）
@@ -174,6 +185,7 @@ function renderVault(st, pending) {
       el.querySelector(".t").innerHTML =
         (it.favorite ? '<span class="star">★</span>' : "") +
         esc(it.title || "(无标题)") +
+        (it.category ? `<span class="badge cat">${esc(it.category)}</span>` : "") +
         (it.sameSite ? '<span class="badge site">本站</span>' : "") +
         (it.hasTotp ? '<span class="badge">TOTP</span>' : "");
       el.querySelector(".u").textContent = it.username || it.url || "";
@@ -523,7 +535,14 @@ function parseOtpauth(uri) {
  * @param {string|null} id 有 id 为编辑（GET_ITEM 预填），无 id 为新建
  */
 async function renderEditor(id) {
-  let p = { title: "", username: "", password: "", url: "", notes: "", totp: "", custom: [], favorite: false };
+  let extras = { templates: [], categories: [] };
+  try {
+    const r = await send({ type: "GET_EXTRAS" });
+    if (r && r.extras) extras = r.extras;
+  } catch (e) {
+    /* 定义读取失败时编辑器退化为基础字段，不影响条目编辑 */
+  }
+  let p = { title: "", username: "", password: "", url: "", notes: "", totp: "", custom: [], category: "", favorite: false };
   if (id) {
     const d = await send({ type: "GET_ITEM", id });
     if (!d || !d.item) {
@@ -536,6 +555,17 @@ async function renderEditor(id) {
   const isNew = !id;
   view.innerHTML = `
     <h3 class="ed-title">${isNew ? "新建记录" : "编辑记录"}</h3>
+    <label>套用模板</label>
+    <div class="ed-passrow">
+      <select id="e-template" style="flex:1"><option value="">选择模板…</option>${(extras.templates || [])
+        .map((t, i) => `<option value="${i}">${esc(t.name)}</option>`)
+        .join("")}</select>
+      <button class="ed-mini" id="e-apply-tpl" type="button">套用字段</button>
+    </div>
+    <label>分类</label>
+    <select id="e-category"><option value="">未分类</option>${(extras.categories || [])
+      .map((c) => `<option value="${esc(c)}" ${p.category === c ? "selected" : ""}>${esc(c)}</option>`)
+      .join("")}</select>
     <label>标题</label><input id="e-title" value="${esc(p.title || "")}" />
     <label>用户名 / 邮箱</label><input id="e-user" autocomplete="off" value="${esc(p.username || "")}" />
     <label>密码</label>
@@ -640,6 +670,22 @@ async function renderEditor(id) {
     custom.push({ name: "", value: "" });
     renderCustom();
   });
+  $("#e-apply-tpl").addEventListener("click", () => {
+    const raw = $("#e-template").value;
+    if (raw === "") return flash("请先选择一个模板");
+    const tpl = (extras.templates || [])[Number(raw)];
+    if (!tpl) return flash("请先选择一个模板");
+    const existing = new Set(custom.map((c) => String(c.name || "").trim()).filter(Boolean));
+    let added = 0;
+    for (const name of tpl.fields || []) {
+      if (existing.has(name)) continue;
+      custom.push({ name, value: "" });
+      existing.add(name);
+      added++;
+    }
+    renderCustom();
+    flash(added ? `已套用「${tpl.name}」，新增 ${added} 个字段` : "模板字段都已存在，未重复添加");
+  });
   $("#e-eye").addEventListener("click", () => {
     const inp = $("#e-pass");
     inp.type = inp.type === "password" ? "text" : "password";
@@ -686,6 +732,7 @@ async function renderEditor(id) {
       notes: $("#e-notes").value,
       totp: $("#e-totp").value.replace(/[\s-]/g, "").toUpperCase(),
       custom: custom.filter((c) => c.name || c.value),
+      category: $("#e-category").value,
       favorite: $("#e-fav").checked,
     };
     btn.disabled = true;

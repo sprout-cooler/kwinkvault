@@ -12,8 +12,43 @@
 
 (function () {
   const BACKOFF_MS = [1000, 2000, 4000, 8000, 16000];
+  const EXTRAS_AAD = "kwinkvault-extras";
+
+  function normalizeExtras(raw) {
+    const e = raw && typeof raw === "object" ? raw : {};
+    return {
+      templates: Array.isArray(e.templates)
+        ? e.templates
+            .filter((t) => t && typeof t === "object")
+            .map((t) => ({
+              name: String(t.name || "未命名模板").slice(0, 60),
+              fields: Array.isArray(t.fields)
+                ? t.fields.map((f) => String(f || "").slice(0, 60)).filter((s) => s.trim()).slice(0, 30)
+                : [],
+            }))
+        : [],
+      categories: Array.isArray(e.categories)
+        ? e.categories.map((c) => String(c || "").trim()).filter((s) => s).slice(0, 60)
+        : [],
+    };
+  }
 
   const SyncEngine = {
+    /** 读取并解密模板与分类定义；失败时保留已有明文，不把定义清空。 */
+    async reloadExtras(state, keys) {
+      try {
+        const r = await NasClient.getExtras(state.config);
+        const ct = r && r.extras;
+        if (!ct || !ct.iv || !ct.ct) {
+          await VaultStore.writeState({ extrasCt: null, extras: { templates: [], categories: [] } });
+          return;
+        }
+        const json = await VaultCrypto.openString(keys.vaultKeyCrypto, ct, EXTRAS_AAD);
+        await VaultStore.writeState({ extrasCt: ct, extras: normalizeExtras(JSON.parse(json)) });
+      } catch (e) {
+        // 定义读取失败不应阻断条目同步；保留上一次成功解密的结果
+      }
+    },
     /** 全量重建（首次连接或 opLog 过期时） */
     async fullReload(state, keys) {
       const v = await NasClient.vault(state.config);
@@ -40,6 +75,7 @@
           ? { kdf: v.kdf, protectedVaultKey: v.protectedVaultKey, verifier: v.verifier }
           : state.vaultMeta,
       });
+      await this.reloadExtras(state, keys);
       return { itemCount: Object.keys(plain).length };
     },
 
@@ -180,6 +216,7 @@
 
       const result = { reason };
       try {
+        await this.reloadExtras(state, keys);
         await this.pullOnce(state, keys);
         const s1 = await VaultStore.readState();
         result.pushed = await this.pushPending(s1, keys);

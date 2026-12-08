@@ -24,7 +24,7 @@ name: kwinkvault
 
 services:
   vault:
-    image: kwink/kwinkvault:1.2.4
+    image: kwink/kwinkvault:1.2.7
     container_name: kwinkvault
     restart: unless-stopped
 

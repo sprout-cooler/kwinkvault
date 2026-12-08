@@ -93,6 +93,9 @@
     health: (cfg) => NasClient.request(cfg, "GET", "/health"),
     session: (cfg) => NasClient.request(cfg, "GET", "/session"),
     vault: (cfg) => NasClient.request(cfg, "GET", "/vault"),
+    // 加密的模板与分类定义；服务端只保存 {iv, ct}，插件用 vaultKey 自行解密
+    getExtras: (cfg) => NasClient.request(cfg, "GET", "/extras"),
+    saveExtras: (cfg, extras) => NasClient.request(cfg, "POST", "/extras", { extras }),
     changes: (cfg, cursor, limit) =>
       NasClient.request(cfg, "GET", `/sync/changes?cursor=${encodeURIComponent(cursor)}&limit=${limit || 200}`),
     push: (cfg, deviceId, ops) => NasClient.request(cfg, "POST", "/sync/push", { deviceId, ops }),

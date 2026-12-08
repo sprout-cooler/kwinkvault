@@ -205,6 +205,15 @@ code { background: #f0f3f9; padding: 1px 6px; border-radius: 5px; font-size: 12.
 .item .title { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .sub { color: var(--muted); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item .badge { font-size: 11px; color: var(--brand-dark); background: var(--brand-soft); border-radius: 5px; padding: 1px 6px; flex: 0 0 auto; }
+.item .badge.cat { color: #1a7f4b; background: #e3f6ec; }
+.cat-filter { width: 100%; box-sizing: border-box; margin: 0 0 8px; }
+.def-list { display: flex; flex-wrap: wrap; gap: 6px; margin: 6px 0 8px; }
+.def-list:empty::after { content: "暂无定义"; color: var(--muted); font-size: 12px; }
+.def-chip {
+  display: inline-flex; align-items: center; gap: 6px; border: 1px solid var(--line);
+  border-radius: 999px; padding: 4px 10px; background: #fff; font-size: 12px;
+}
+.def-chip button { border: 0; background: transparent; cursor: pointer; color: var(--brand-dark); font-size: 12px; padding: 0; }
 .item .fav-star { color: #e8a520; flex: 0 0 auto; font-size: 14px; line-height: 1; align-self: center; }
 .list-foot { padding: 8px 14px; color: var(--muted); font-size: 12px; border-top: 1px solid var(--line); }
 /* 查重合并按钮行（1.1.6）：条目计数与「查重合并」并排 */
