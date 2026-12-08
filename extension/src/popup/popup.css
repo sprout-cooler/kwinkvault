@@ -26,14 +26,18 @@ header {
 /* 文字型头部按钮（查重合并）：与图标按钮同高，用文字保证一眼可识别 */
 .hdr-btn-text { font-size: 12px; font-weight: 500; padding: 4px 7px; }
 
-.view { padding: 10px 12px 4px; min-height: 200px; max-height: 460px; overflow: auto; }
+.view { padding: 10px 12px 4px; min-height: 200px; max-height: 500px; overflow: auto; }
 
-input[type="password"], input[type="text"], input[type="search"], textarea, select {
-  width: 100%; box-sizing: border-box; padding: 8px 10px; margin: 4px 0 8px;
+/* 无 type 属性的 <input> 默认就是 text；原选择器漏掉它们，导致标题/用户名/网址等
+   输入框保持浏览器默认宽度，看起来被压窄。这里显式补上 input:not([type])。 */
+input[type="password"], input[type="text"], input[type="search"], input:not([type]), textarea, select {
+  width: 100%; box-sizing: border-box; padding: 8px 10px; margin: 2px 0 8px;
   border: 1px solid #dfe5ef; border-radius: 8px; font: inherit; background: #fff; color: #1c2333;
 }
 input:focus, textarea:focus { outline: none; border-color: #2f6bed; box-shadow: 0 0 0 3px rgba(47,107,237,.13); }
-label { color: #6b7590; font-size: 12px; }
+/* 编辑器标签必须独占一行：label 默认是 inline，若不改成 block，
+   紧随其后的 width:100% 输入框会被挤到标签右侧，出现截图里的错位与窄输入框。 */
+label { display: block; margin: 8px 0 2px; color: #6b7590; font-size: 12px; }
 
 button.btn {
   width: 100%; padding: 9px; border: 0; border-radius: 8px;
@@ -91,17 +95,21 @@ button.ghost {
 /* 编辑器 */
 .ed-title { margin: 2px 0 8px; font-size: 14px; }
 .ed-passrow { display: flex; gap: 6px; align-items: center; margin-bottom: 8px; }
-.ed-passrow input { margin: 0; }
+.ed-passrow input { margin: 0; flex: 1; min-width: 0; }
 .ed-mini {
   padding: 7px 9px; font-size: 12px; border: 1px solid #dfe5ef; white-space: nowrap;
   border-radius: 7px; background: #fff; color: #1c2333; cursor: pointer;
 }
 .ed-mini:hover { background: #f2f6ff; }
 .ed-crow { display: flex; gap: 6px; margin-bottom: 6px; }
-.ed-crow input { margin: 0; }
+.ed-crow input { margin: 0; min-width: 0; }
 .ed-fav { display: flex; align-items: center; gap: 6px; margin: 8px 0 4px; color: #1c2333; font-size: 12.5px; }
 .ed-fav input { width: auto; margin: 0; }
-.ed-actions { display: flex; gap: 8px; margin-top: 8px; }
+/* 长表单里保存按钮始终可见：sticky 让它贴在滚动区底部，而不是被滚动位置截断。 */
+.ed-actions {
+  display: flex; gap: 8px; margin-top: 8px; padding: 6px 0 2px;
+  position: sticky; bottom: -4px; z-index: 1; background: #f5f7fb;
+}
 .ed-actions .btn { width: auto; flex: 1; margin-top: 0; }
 
 /* 修改历史 */
