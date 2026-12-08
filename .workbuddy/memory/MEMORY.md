@@ -22,7 +22,7 @@
 ## Docker Hub 发布约定（2026-11-09 起）
 
 - 官方镜像 `kwink/kwinkvault`（账号 `kwink`，与 KwinkOffice 同命名空间），公开仓库；tag 为 `:版本` + `:latest`，版本**只能**从 `kwinkvault/manifest` 的 `version=` 读取（`tools/publish-image.sh` 已固化），禁止手写以免与 fpk 漂移。
-- 1.2.4 / latest digest `sha256:02ec85686af9411cd0b975b72c12328f052424ef487597cff281e3ce968dcf28`；`linux/amd64`，基础镜像 `node:22-alpine`，非 root 用户 `node`。ARM 主机须从源码构建。
+- 1.2.7 / latest digest `sha256:ac307a874026909735dd13dbc9eaacdba69716892144285c610ccfa0d2786b11`（2026-12-08 发布）；历史 1.2.4 digest `sha256:02ec85686af9411cd0b975b72c12328f052424ef487597cff281e3ce968dcf28`。`linux/amd64`，基础镜像 `node:22-alpine`，非 root 用户 `node`。ARM 主机须从源码构建。
 - 凭据只存在 Docker Desktop 凭据助手（`docker-credential-desktop get`），脚本/文档不存明文；本机已 `docker login`。
 - 首次发布新仓库必须**先**用 Hub API 创建为 `is_private:false`（`POST https://hub.docker.com/v2/repositories/`），否则自动创建默认是私有；该 API 的 `description` 硬上限 **100 字节**。
 - 本机网络：Docker daemon 可直接 pull/push；Clash Verge 混合端口 `127.0.0.1:7897` 是调 Hub API / registry API 的可用代理（env 里的沙箱代理 57284 不通外网）。
@@ -36,11 +36,19 @@
 - `shared/vault-crypto.js` 与 `shared/subtle-shim.js` 会内联进同一顶层作用域，顶层重名互相覆盖；改完必跑 `node tools/build-fpk.js --check`。
 - 非安全上下文（HTTP + 局域网 IP）无 `crypto.subtle`，靠纯 JS 内核兜底（派生慢 10–30 倍属预期）；只测 localhost 测不出装机问题。
 - `server.js` 无条件 `require("./lib/standalone-auth")`：新增模块必须随包打进 fpk，否则装机即崩；出包后必须解包确认。
-- 版本双轨：NAS 应用版本（当前 1.2.4）与插件版本（当前 1.3.3）独立演进；`build-fpk.js` 递增 manifest + `APP_VERSION`，产物只新增不覆盖，落 `releases/` 并写 `build-log.json`。
-- 远端实际名：`gitee`（主）、`gitcode`（镜像）。
+- 版本双轨：NAS 应用版本（当前 1.2.7）与插件版本（当前 1.3.4）独立演进；`build-fpk.js` 递增 manifest + `APP_VERSION`，产物只新增不覆盖，落 `releases/` 并写 `build-log.json`。
+- 远端实际名：`gitee`（主）、`gitcode`（镜像）、`github`（第三远端）。三端均已配 main + tag。
+
+## 模板与分类（2026-12-08 起）
+
+- 模板与分类定义放在 vault 级 `extras` 字段中，`{iv, ct}` 对服务端不透明，用 `vaultKey` 加 `kwinkvault-extras` 作为 AAD 加解密；schema 仍为 1，旧客户端忽略未知字段。
+- `GET/POST /api/extras` 同时服务 Web 会话与设备 Bearer；`publicVault/fullVault` 都带 extras，因此密文备份会带上定义，密文导入需单独回放 `data.vault.extras`。
+- 模板只做自定义字段名集合，套用时按字段名补齐缺失项、不覆盖已填值；分类为单选字符串，改名/删除时 Web 端会改写相关条目的 category 并逐条重新加密同步。
+- 本应用 CSV 增加第七列 `category`；Bitwarden/Chrome 格式不变。插件端能读取、套用和筛选模板/分类，但管理入口目前只在 Web 设置页。
 
 ## 协作约定
 
 - 真机（真实 NAS / 容器 / 浏览器）验证由客户执行，交付时给逐项「操作 / 通过标准 / 回报信息」清单；本地只做单测、API 冒烟（含负向断言）、协议级与容器级冒烟。
-- 2026-11-17 已完成 Git 收尾：commit `2086f18` + annotated tag `v1.2.4`，gitee / gitcode 双远端 main 与 tag 均已同步核验一致，clone 级验证通过，工作区干净。11-08 那句「未代为 commit/tag/push」已过时。
+- 2026-11-17 已完成 v1.2.4 Git 收尾：commit `2086f18` + annotated tag `v1.2.4`，gitee / gitcode 双远端 main 与 tag 均已同步核验一致，clone 级验证通过。11-08 那句「未代为 commit/tag/push」已过时。
+- 2026-12-08 已完成 v1.2.7 Git 收尾：commit `268e5c2` + annotated tag `v1.2.7`，gitee / gitcode / github 三端 main 与 tag 均已 `ls-remote` 核验一致，工作区干净。
 - `docker-compose.hub.yml` 设备管理口令默认用 `VAULT_ADMIN_PASSWORD_HASH`（64 位 0 占位，部署前必改）；`standalone-auth.js:56` 硬校验 `^[a-f0-9]{64}$`，格式错会拒绝启动。该文件设备端口为 `39231:39231`（曾出现 29231 笔误，已修）。
