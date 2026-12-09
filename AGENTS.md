@@ -354,6 +354,27 @@ git 能用的个人访问令牌在 API 层会 401，两者不是同一种凭证�
 
 ---
 
+## 🔺 0-I. releases/ 只保留最新版本（与铁律 0、0-B~0-H 同层）
+
+**仓库内 releases/ 目录只保留每个应用/插件的最新版本包，历史版本不留仓库。**
+
+- **fpk 应用**：按应用名分组，只留版本号最高的那一个（如 `omnioffice` 只留 1.0.49）。
+- **插件 zip**：按「插件名 + 目标浏览器」分组，每组只留最高版本（同版本保留带日期戳的）。
+- **旧品牌归一**：kwinkmater→kwinkstock、fnosvault→kwinkvault，避免同应用留两条线。
+- **元数据不动**：build-log.json / CHECKSUMS.txt 是完整历史追溯记录，**不得删改**，
+  里面引用旧版本包名是正常的，不影响「只留最新包」。
+- **发行版不受影响**：附件在平台侧独立存储；清理只动仓库内 releases/ 的历史包，
+  当前发行版引用的最新包一律保留。
+
+**执行方式**：发版链路已内置——`node scripts/release.mjs` 在**发布成功后**自动清理
+（`--no-prune` 可跳过）；也可单独运行 `node scripts/prune-releases.mjs --apply`。
+清理前先 dry-run：`node scripts/prune-releases.mjs` 看清单。
+
+**铁律**：每次构建/发版后 releases/ 必须满足「每个应用/插件仅最新一版」；
+不得手工把旧包重新加回仓库。
+
+---
+
 ## 1. 本项目专项规则
 
 （按项目实际情况填写。通用规则见上级 `AGENTS.md`。）

@@ -41,6 +41,7 @@ const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
 function parseArgs(argv) {
   const a = {
     tag: null, dryRun: false, noCommit: false, noPush: false, noPublish: false,
+    noPrune: false,
     platform: "all", yes: false, setToken: null, tokenValue: null,
     showTokens: false, help: false, message: null,
   };
@@ -66,6 +67,7 @@ function parseArgs(argv) {
       case "--no-commit": a.noCommit = true; break;
       case "--no-push": a.noPush = true; break;
       case "--no-publish": a.noPublish = true; break;
+      case "--no-prune": a.noPrune = true; break;
       case "--yes": case "-y": a.yes = true; break;
       case "--show-tokens": a.showTokens = true; break;
       case "--help": case "-h": a.help = true; break;
@@ -85,6 +87,7 @@ release.mjs —— 本地一键发三平台发行版
   --no-commit        不自动提交
   --no-push          不推 tag 到远端
   --no-publish       只提交与推 tag，不发发行版
+  --no-prune         发布后不清理 releases/ 旧版本包（默认会清理）
   --yes / -y         跳过交互确认
   --set-token <平台> <令牌>   把令牌写入用户级令牌文件
   --show-tokens      查看各平台令牌是否就绪（不显示内容）
@@ -274,7 +277,8 @@ function main() {
     log(`\n━━ dry-run 预演结束（未做任何实际改动）━━`);
     log(`   接下来会：${args.noCommit ? "跳过提交" : "提交变更"} → ` +
         `${args.noPush ? "跳过推 tag" : "打 tag 并推所有远端"} → ` +
-        `${args.noPublish ? "跳过发发行版" : "发三平台发行版"}`);
+        `${args.noPublish ? "跳过发发行版" : "发三平台发行版"}` +
+        `${args.noPrune ? " → 跳过清理旧包" : " → 发布后清理 releases/ 旧版本包"}`);
     if (noToken) log("   ⚠️ 令牌未配置，发发行版那一步会失败");
     return 0;
   }
@@ -420,6 +424,42 @@ function main() {
       return 1;
     }
     log(`\n✅ 发布完成：${appName} ${tag}`);
+
+    // 9) 发布成功后清理 releases/ 旧版本包（铁律 0-I：只保留每个应用/插件的最新版本）。
+    //    必须在发布成功之后做 —— 发行版附件依赖最新包，且此时平台侧已存好副本。
+    //    用独立提交（不走上面的「删除项护栏」）—— 这里的删除是发版流程明确产生的、
+    //    只针对 releases/ 下解析得出的旧版本，且 prune 脚本每个分组必保留 1 个文件。
+    if (!args.noPrune && !args.noCommit && !args.noPush) {
+      log(`\n━━ 清理 releases/ 旧版本包 ━━`);
+      const pr = spawnSync("node", ["scripts/prune-releases.mjs", "--apply"], {
+        cwd: root, encoding: "utf8", shell: false,
+      });
+      const pout = (pr.stdout || "") + (pr.stderr || "");
+      if (pout.trim()) process.stdout.write(pout);
+      if (pr.status !== 0) {
+        warn("清理旧版本包失败 —— 不影响已创建的发行版，可稍后手动运行：node scripts/prune-releases.mjs --apply");
+      } else {
+        const stagedAfter = git(["diff", "--cached", "--name-only"], root, { allowFail: true })
+          .split(/\r?\n/).filter(Boolean);
+        if (stagedAfter.length) {
+          git(["commit", "-m", `chore: 清理 releases/ 旧版本包（保留 ${tag} 最新）`], root);
+          log(`   ✓ 已提交清理（${stagedAfter.length} 项）`);
+          const pruneRemotes = git(["remote"], root, { allowFail: true })
+            .split(/\r?\n/).map((s) => s.trim()).filter(Boolean);
+          const pruneBranch = git(["rev-parse", "--abbrev-ref", "HEAD"], root, { allowFail: true }) || "main";
+          for (const r of pruneRemotes) {
+            try {
+              git(["push", r, pruneBranch], root);
+              log(`   ✓ 清理已推送 ${r}`);
+            } catch (e) {
+              warn(`清理推送 ${r} 失败：${e.message}`);
+            }
+          }
+        } else {
+          log("   无旧版本包需要清理");
+        }
+      }
+    }
   } else {
     log(`\n━━ 发布发行版 ━━ 跳过（--no-publish）`);
   }
