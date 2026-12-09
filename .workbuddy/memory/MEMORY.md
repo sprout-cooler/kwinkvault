@@ -51,4 +51,7 @@
 - 真机（真实 NAS / 容器 / 浏览器）验证由客户执行，交付时给逐项「操作 / 通过标准 / 回报信息」清单；本地只做单测、API 冒烟（含负向断言）、协议级与容器级冒烟。
 - 2026-11-17 已完成 v1.2.4 Git 收尾：commit `2086f18` + annotated tag `v1.2.4`，gitee / gitcode 双远端 main 与 tag 均已同步核验一致，clone 级验证通过。11-08 那句「未代为 commit/tag/push」已过时。
 - 2026-12-08 已完成 v1.2.7 Git 收尾：commit `268e5c2` + annotated tag `v1.2.7`，gitee / gitcode / github 三端 main 与 tag 均已 `ls-remote` 核验一致，工作区干净。
+- 2026-12-09 补齐插件归档：commit `5cd69d0`（无新版本号，tag 仍为 v1.2.7），三端 main 已核验一致。**插件 zip 必须归档到 `releases/`**（`extension/build.js` 现已自动做，默认命名 `kwinkvault-<target>_<version>_<YYYYMMDD>.zip`，`--no-archive` 可关）；`extension/dist/` 被 `.gitignore` 的 `*.zip` 排除，**只放 dist 等于没留档**。
+- 归档判重只能用**载荷内容哈希**（条目名 + 解压字节，忽略时间戳）：zip 内嵌构建时间戳，同一份源码两次构建的字节 md5 必不同，用字节哈希判重会误判成新包并堆出 `_1`/`_2` 重复品。
+- `tools/verify-extension-zip.mjs` 是插件发布包的独立校验门禁（结构、manifest 版本、关键文件、新功能标记、与 dist/ 及 releases/ 归档的逐字节载荷比对），改插件代码后必跑。
 - `docker-compose.hub.yml` 设备管理口令默认用 `VAULT_ADMIN_PASSWORD_HASH`（64 位 0 占位，部署前必改）；`standalone-auth.js:56` 硬校验 `^[a-f0-9]{64}$`，格式错会拒绝启动。该文件设备端口为 `39231:39231`（曾出现 29231 笔误，已修）。
