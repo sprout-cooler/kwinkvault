@@ -123,6 +123,8 @@ for (const t of TARGETS) {
   const bgJs = read("background.js");
   const popupCss = read("popup/popup.css");
   const nasClient = read("lib/nas-client.js");
+  const browserApi = read("lib/browser-api.js");
+  const optionsHtml = read("options/index.html");
 
   const checks = [
     ["popup.js 含模板套用入口", /e-apply-tpl/.test(popupJs)],
@@ -132,6 +134,13 @@ for (const t of TARGETS) {
     ["nas-client.js 含 extras 接口", /extras/.test(nasClient)],
     ["popup.css 含输入框宽度修复", /input:not\(\[type\]\)/.test(popupCss)],
     ["popup.css 标签为块级", /label\s*\{\s*display:\s*block/.test(popupCss)],
+    ["popup.js 含新建模板入口", /e-new-tpl/.test(popupJs)],
+    ["popup.js 含新建分类入口", /e-new-cat/.test(popupJs)],
+    ["popup.js 含模板字段合并函数", /applyTemplateToCustom/.test(popupJs)],
+    ["background.js 含接管浏览器密码管理器", /takeoverPasswordManager/.test(bgJs)],
+    ["browser-api.js 含 privacy API 抹平", /passwordSavingEnabled/.test(browserApi)],
+    ["options 页含接管开关", /p-takeover/.test(optionsHtml)],
+    ["manifest 含 privacy 权限", Array.isArray(manifest.permissions) && manifest.permissions.includes("privacy")],
   ];
   for (const [name, pass] of checks) {
     if (pass) ok(name);

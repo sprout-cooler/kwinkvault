@@ -147,5 +147,29 @@
     "fpk": "kwinkvault_1.2.8_all_20261209.fpk",
     "commit": "4c71223",
     "note": "--bump"
+  },
+  {
+    "ts": "2026-12-09T04:44:30.589Z",
+    "kind": "extension",
+    "appname": "kwinkvault",
+    "version": "1.3.4",
+    "platform": "browser",
+    "zips": [
+      "kwinkvault-edge-1.3.4_20261209_1.zip"
+    ],
+    "commit": "30340d1",
+    "note": "extension build"
+  },
+  {
+    "ts": "2026-12-09T04:45:25.465Z",
+    "kind": "extension",
+    "appname": "kwinkvault",
+    "version": "1.3.5",
+    "platform": "browser",
+    "zips": [
+      "kwinkvault-edge-1.3.5_20261209.zip"
+    ],
+    "commit": "30340d1",
+    "note": "extension build"
   }
 ]

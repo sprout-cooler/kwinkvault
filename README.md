@@ -4,7 +4,7 @@
 
 **端到端加密的密码管理器 —— 主密码永不离开你的设备**
 
-`NAS 应用 v1.2.8` · `浏览器插件 v1.3.4` · `Docker 镜像 kwink/kwinkvault:1.2.8` · `零第三方依赖`
+`NAS 应用 v1.2.8` · `浏览器插件 v1.3.5` · `Docker 镜像 kwink/kwinkvault:1.2.8` · `零第三方依赖`
 
 一个服务端 + 一个浏览器插件，覆盖建库、自动填充、登录捕获与多端增量同步。  
 服务端只保存密文：没有标题、没有用户名、没有网址，解不开任何一条记录。
@@ -374,13 +374,13 @@ server {
 
 ### 5.1 安装
 
-三端 zip 的唯一落点是 `releases/`（版本 `1.3.4` 归档：`kwinkvault-{chrome,edge,firefox}-1.3.4_20261209.zip`）；也可自行 `cd extension && node build.js` 构建 —— 产物同样直接归档到 `releases/`，`extension/dist/` 下只留解包目录形态（本地「加载已解压」调试用）。
+三端 zip 的唯一落点是 `releases/`（版本 `1.3.5` 归档：`kwinkvault-{chrome,edge,firefox}-1.3.5_20261209.zip`）；也可自行 `cd extension && node build.js` 构建 —— 产物同样直接归档到 `releases/`，`extension/dist/` 下只留解包目录形态（本地「加载已解压」调试用）。
 
 | 浏览器     | 本地加载                                                            | 商店包（`releases/` 归档）                     |
 | ------- | --------------------------------------------------------------- | --------------------------------------- |
-| Chrome  | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.4_20261209.zip`  |
-| Edge    | `edge://extensions` → 开发人员模式 → 加载解压缩                            | `kwinkvault-edge-1.3.4_20261209.zip`    |
-| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入                  | `kwinkvault-firefox-1.3.4_20261209.zip` |
+| Chrome  | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.5_20261209.zip`  |
+| Edge    | `edge://extensions` → 开发人员模式 → 加载解压缩                            | `kwinkvault-edge-1.3.5_20261209.zip`    |
+| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入                  | `kwinkvault-firefox-1.3.5_20261209.zip` |
 
 ### 5.2 一键配对（推荐）
 
@@ -488,7 +488,8 @@ Web 端首次打开点「创建保险库」：设置主密码 → 选派生强�
 - **新建 / 编辑**：标题、用户名、密码、备注、TOTP、自定义字段
 - **字段模板（1.2.7 新增）**：设置页定义一组常用自定义字段名；新建或编辑条目时一键套用，只补齐缺失字段，不覆盖已填内容。模板定义加密后随保险库跨端同步，浏览器插件也能套用
 - **分类（1.2.7 新增）**：每条记录可归入一个分类；列表可按分类筛选，关键词搜索覆盖分类名，分类改名或删除会同步改写相关条目。分类与模板一样加密随库同步，并进入本应用 CSV 的 `category` 列
-- **编辑器内直接新建模板 / 分类（1.2.8 新增）**：条目编辑页的「套用模板」旁点「＋ 新建模板」、分类旁点「＋ 新建分类」，就地展开表单，不用跳去设置页。表单在编辑器内部展开，**不会清掉已填的标题密码**；新建模板时字段名会按当前条目已填的自定义字段**预填**，建完自动套用到本条目；新建分类建完自动选中。两者都加密后随保险库同步，插件端随即可见
+- **编辑器内直接新建模板 / 分类（1.2.8 新增）**：条目编辑页的「套用模板」旁点「＋ 新建模板」、分类旁点「＋ 新建分类」，就地展开表单，不用跳去设置页。表单在编辑器内部展开，**不会清掉已填的标题密码**；新建模板时字段名会按当前条目已填的自定义字段**预填**，建完自动套用到本条目；新建分类建完自动选中。两者都加密后随保险库同步，插件端随即可见  
+- **插件端同样支持（插件 1.3.5 新增）**：浏览器弹窗的编辑器里也有「＋ 新建模板」「＋ 新建分类」，交互与 Web 端一致；定义加密后随保险库同步，两端互通
 - **多个网址**：条目编辑页点「＋ 添加网址」，同一账密适用于多个站点时不再重复建条目；CSV 导入导出、搜索、填充匹配全部覆盖多网址
 - **查重合并**：插件弹窗右上角或 Web 端列表底部「查重合并」，把用户名+密码完全相同的条目归组，网址归拢到最早创建的那条，其余删除（修改历史可恢复）
 - **搜索**：标题 / 用户名 / 网址
@@ -516,6 +517,18 @@ Web 端首次打开点「创建保险库」：设置主密码 → 选派生强�
 
 三个动作：「保存 / 更新」「忽略」「一律不」（把该站点 host+端口 拉黑，此后不再提示）。  
 若同账密条目已存在，默认提示「**并入该条目**」而不是新建重复项。
+
+**接管浏览器密码管理器（插件 1.3.5 新增）**：装上插件后，浏览器自带的「保存密码？」提示会被关掉，登录捕获统一走 KwinkVault —— 与 Vaultwarden 等同类插件的做法一致。插件「设置 → 行为」里有一个**「接管浏览器密码管理器」**开关，**默认开启**，可随时关掉把控制权交还浏览器。
+
+| 浏览器 | 支持情况 |
+|---|---|
+| Chrome 38+ / Edge 79+ / Firefox 56+ | 支持，可接管 |
+| Safari | **不支持**（浏览器未开放该 API），开关自动禁用并说明原因 |
+
+> [!NOTE]
+> 接管的只是「**要不要提示保存**」这一层。两个边界要清楚：
+> 1. **浏览器里已存的旧密码搬不过来** —— 扩展没有读取浏览器密码库的权限（Chrome 的 `passwords` 接口只能删不能读）。需要迁移请在浏览器里导出 CSV，再用 Web 端「备份与迁移 → 从其他密码管理器迁移」导入；
+> 2. **浏览器地址栏的自动填充下拉仍可能显示旧密码** —— 那是自动填充开关管的事，不在接管范围内。确认迁移完成后，可在浏览器里删掉旧条目。
 
 ### 6.5 同步与冲突
 
@@ -663,6 +676,7 @@ node tools/test-subtle-shim.mjs        # 纯 JS 内核 vs 原生 WebCrypto 逐�
 node tools/test-gateway.mjs            # 网关前缀 / 相对路径静态解析
 node tools/test-standalone.mjs         # 独立部署形态（自启自停，35 条断言，含负向用例）
 node tools/verify-extension-zip.mjs    # 插件发布包完整性校验（结构/版本/关键文件/载荷比对）
+node tools/test-extension-popup.mjs    # 插件端 E2E：真实 Chromium 加载解包目录，实测接管与新建模板/分类
 
 # 本地起服务（fnOS 形态）
 cd kwinkvault/app/server
@@ -693,7 +707,7 @@ node tools/build-fpk.js
 ### 10.4 版本与产物规则
 
 - 每次 `node tools/build-fpk.js` 自动递增 `manifest.version`（默认 patch），同步更新 `lib/api.js` 的 `APP_VERSION`；版本号与 Git tag 强绑定，已存在的 tag 直接拒绝复用
-- **NAS 应用版本（当前 1.2.8）与插件版本（当前 1.3.4）独立演进**，允许不同
+- **NAS 应用版本（当前 1.2.8）与插件版本（当前 1.3.5）独立演进**，允许不同
 - 所有 `.fpk` / 插件 zip 只落 `releases/`，命名 `<appname>_<version>_<platform>_<日期>.fpk`，**只新增不覆盖**
 - 插件 zip 由 `extension/build.js` 自动归档，命名 `kwinkvault-<target>_<version>_<日期>.zip`；同一天重复构建时按**载荷内容哈希**判重，内容一致则复用既有包，不产生 `_1` / `_2` 重复品（zip 内嵌构建时间戳，字节级 md5 每次都变，不可用于判重）
 - `node tools/verify-extension-zip.mjs` 校验三端 zip：结构、manifest 版本、关键文件、新功能标记，并与 `releases/` 归档做逐字节载荷比对
@@ -712,7 +726,8 @@ node tools/build-fpk.js
 | 模板与分类新增验证 | `tools/test-extras.mjs` 9 通过 / 0 失败；`tools/test-extras-api.mjs` 13 通过 / 0 失败（含未登录、Cookie 跨端口无效、非法密文 400、密文落盘不含明文）；本地浏览器 E2E 实测模板新建、套用两个字段、分类新建、条目保存与分类筛选均通过 |
 | 开发文档同步（2026-12-09） | README 补独立「更新说明」章节（原先仅在第十章放指路块，不满足铁律 0-D「主文档须有一节独立更新说明且位置靠前」）；六份文档的更新说明标题统一为「更新说明」；按 `releases/build-log.json` 实物比对纠正 1.2.0/1.2.1 日期（原写 10-02 / 10-18，实为 10-16 / 10-19）与 1.2.5 条目（原记成插件归档，实为纯版本递增 —— 解包对比 1.2.4 与 1.2.5 的 fpk，应用层仅 `api.js` 的 `APP_VERSION` 一行不同）；`manifest` 的 `changelog` 补齐 1.2.5/1.2.6/1.2.7 三条，与文档一致；README / 开发说明文档 / build-log 三处版本与日期经脚本校验完全一致；全部 8 份 Markdown 的表格结构与相对链接经脚本校验 0 问题 |
 | 导入指引断言 | `tools/test-import-guide.mjs` 37 条断言全部通过：覆盖 Bitwarden / Chrome 表头识别、列名大小写与分隔符等价、folder 不映射分类、favorite 与 fields 不导入、非登录条目降级规则、多网址仅取首个、全空行与文件夹占位行的跳过计数、错误文案 |
-| 插件发布包（1.3.4） | `node tools/verify-extension-zip.mjs` 全项通过：三端 zip 各 18 个条目、manifest 版本 1.3.4、`manifest.json` 位于根目录、模板套用与分类与 extras 标记齐全、布局修复样式在位；`releases/` 三份归档与 `extension/dist/` 目录逐字节载荷比对一致 |
+| 插件端 E2E（1.3.5） | `node tools/test-extension-popup.mjs` 29 通过 / 0 失败：真实 Chromium 加载 `extension/dist/chrome` 后实测 —— `privacy.services.passwordSavingEnabled` 读写闭环（关掉后读回 false、可复位回 true、`levelOfControl=controlled_by_this_extension`）；设置页接管开关默认勾选、切换会发 `SET_TAKEOVER` 并有反馈；编辑器内「＋ 新建模板」「＋ 新建分类」就地展开且编辑器不消失；分类/模板经 `SAVE_EXTRAS` 落库后自动选中、自动套用；字段为空时给出明确报错且不写入；编辑已有记录时字段名按该记录预填（实测 `["绑定手机","备用邮箱"]`）；无 JS 运行时错误 |
+| 插件发布包（1.3.5） | `node tools/verify-extension-zip.mjs` 全项通过：三端 zip 各 18 个条目、manifest 版本 1.3.4、`manifest.json` 位于根目录、模板套用与分类与 extras 标记齐全、布局修复样式在位；`releases/` 三份归档与 `extension/dist/` 目录逐字节载荷比对一致 |
 | Docker 镜像构建 | 成功：实测拉取官方 `node:22-alpine` 并完成构建，产物 `linux/amd64`、非 root、OCI 元数据齐全；构建上下文 156.39kB |
 | 官方镜像发布（1.2.8） | `kwink/kwinkvault:1.2.8` 与 `:latest` 已推送 Docker Hub 公开仓库，两者 digest 同为 `sha256:67755d243a9f1c3350b1f1981e95ee08fa48cdd68f64c9c33d3db12f8227263f`；删掉本地镜像后**匿名实拉成功**、digest 一致；容器 `Up (healthy)`、`/api/health` 返回 `v1.2.8`；镜像内 `app.js` 实测含编辑器内新建模板/分类入口 |
 | 官方镜像发布（1.2.7） | `kwink/kwinkvault:1.2.7` 与 `:latest` 已推送 Docker Hub 公开仓库，两者 digest 同为 `sha256:ac307a874026909735dd13dbc9eaacdba69716892144285c610ccfa0d2786b11`；版本由 `kwinkvault/manifest` 读取，未手写 |

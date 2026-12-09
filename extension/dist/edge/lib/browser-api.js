@@ -87,5 +87,50 @@
       else resolve();
     });
 
+  /**
+   * privacy.services.passwordSavingEnabled —— 接管浏览器内置密码管理器用。
+   *
+   * 能力：让浏览器不再弹「保存密码？」提示，改由本插件接管凭据捕获。
+   * 不做的事：读不到浏览器里已存的密码（chrome.passwords 只能删不能读），
+   * 也不影响浏览器自动填充下拉里已有的旧条目 —— 那部分需用户自行导出 CSV 导入。
+   *
+   * 支持：Chrome 38+ / Edge 79+ / Firefox 56+；**Safari 不支持**（无此 API）。
+   */
+  const privacyApi = raw.privacy && raw.privacy.services && raw.privacy.services.passwordSavingEnabled;
+  ExtApi.privacy = privacyApi
+    ? {
+        /**
+         * 读取当前状态与控制权。
+         * @returns {Promise<{value:boolean, levelOfControl:string, supported:boolean}>}
+         */
+        async getPasswordSaving() {
+          const got = await privacyApi.get({});
+          return {
+            value: !!got.value,
+            levelOfControl: got.levelOfControl || "not_controllable",
+            supported: true,
+          };
+        },
+        /**
+         * 设置是否让浏览器提示保存密码。
+         * @param {boolean} enable true = 交还浏览器（不再接管），false = 接管
+         */
+        async setPasswordSaving(enable) {
+          const got = await privacyApi.get({});
+          const loc = got.levelOfControl || "not_controllable";
+          // controlled_by_other_extensions：别的扩展（如另一个密码管理器）已接管，
+          // 此时设置会被忽略，必须如实告知用户而不是假装成功。
+          if (loc === "controlled_by_other_extensions") {
+            return { ok: false, reason: "other_extension", levelOfControl: loc };
+          }
+          if (loc === "not_controllable") {
+            return { ok: false, reason: "not_controllable", levelOfControl: loc };
+          }
+          await privacyApi.set({ value: !!enable });
+          return { ok: true, levelOfControl: loc };
+        },
+      }
+    : null;
+
   self.ExtApi = ExtApi;
 })();

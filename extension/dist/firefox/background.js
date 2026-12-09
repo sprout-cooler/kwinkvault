@@ -175,6 +175,43 @@ async function setupAlarm(minutes) {
   await ExtApi.alarms.create(ALARM_SYNC, { periodInMinutes: m });
 }
 
+/* ---------- 接管浏览器内置密码管理器（1.3.5） ---------- */
+/*
+ * 用 privacy.services.passwordSavingEnabled 关掉浏览器自带的「保存密码？」提示，
+ * 让凭据捕获只走本插件这一条路（页内气泡 + 弹窗卡片），与 Vaultwarden 等的做法一致。
+ *
+ * 边界（不可越界承诺）：
+ *   - 只关「是否提示保存」，**读不到**浏览器里已存的密码（chrome.passwords 只能删不能读）；
+ *   - 不影响浏览器自动填充下拉里已有的旧条目；
+ *   - Safari 无此 API —— 直接如实报告不支持，不静默失败。
+ */
+async function applyPasswordManagerTakeover(enable) {
+  if (!ExtApi.privacy) {
+    return { ok: false, reason: "unsupported", message: "当前浏览器不支持接管密码管理器（Safari 无此 API）" };
+  }
+  try {
+    const r = await ExtApi.privacy.setPasswordSaving(enable);
+    if (!r.ok) {
+      const msg =
+        r.reason === "other_extension"
+          ? "已被其他扩展接管，无法修改（如已安装其它密码管理器）"
+          : "当前设置不可被本扩展修改（可能被企业策略锁定）";
+      return { ok: false, reason: r.reason, message: msg };
+    }
+    return { ok: true };
+  } catch (e) {
+    return { ok: false, reason: "error", message: e && e.message ? e.message : String(e) };
+  }
+}
+
+/** 按配置把接管状态落到浏览器（开关状态是配置，浏览器状态可能被别人改过，故每次都对齐） */
+async function syncTakeoverState() {
+  const s = await VaultStore.readState();
+  const want = s.config.takeoverPasswordManager !== false; // 默认接管
+  const r = await applyPasswordManagerTakeover(want);
+  return { enabled: want, applied: r.ok, reason: r.reason || "", message: r.message || "" };
+}
+
 ExtApi.runtime.onInstalled.addListener(async (details) => {
   const s = await VaultStore.readState();
   if (!s.config.deviceId) {
@@ -184,6 +221,8 @@ ExtApi.runtime.onInstalled.addListener(async (details) => {
     });
   }
   await setupAlarm(s.config.syncIntervalMinutes);
+  // 装上即接管浏览器密码管理器（默认开启，可在设置页关掉）
+  await syncTakeoverState();
   if (details.reason === "install") ExtApi.runtime.openOptionsPage();
 });
 
@@ -191,6 +230,7 @@ ExtApi.runtime.onStartup.addListener(async () => {
   await clearPendingSave(); // storage.local 兜底路径的残留清理（session 存储重启即空）
   const s = await VaultStore.readState();
   await setupAlarm(s.config.syncIntervalMinutes);
+  await syncTakeoverState();
 });
 
 ExtApi.alarms.onAlarm.addListener(async (alarm) => {
@@ -263,9 +303,47 @@ async function handleMessage(msg, sender) {
           syncIntervalMinutes: s.config.syncIntervalMinutes,
           autoFillEnabled: s.config.autoFillEnabled,
           captureEnabled: s.config.captureEnabled,
+          takeoverPasswordManager: s.config.takeoverPasswordManager !== false,
         },
+        takeoverSupported: !!ExtApi.privacy,
         pageContext: lastPageContext,
         version: ExtApi.runtime.getManifest().version,
+      };
+    }
+
+    case "SET_TAKEOVER": {
+      // 开关改动后立刻落到浏览器，并把结果如实回传给设置页
+      const enable = !!msg.enable;
+      await VaultStore.patchConfig({ takeoverPasswordManager: enable });
+      const r = await applyPasswordManagerTakeover(enable);
+      return {
+        ok: r.ok,
+        enabled: enable,
+        reason: r.reason || "",
+        message: r.message || "",
+        supported: !!ExtApi.privacy,
+      };
+    }
+
+    case "TAKEOVER_STATUS": {
+      const s2 = await VaultStore.readState();
+      const enabled = s2.config.takeoverPasswordManager !== false;
+      let browserValue = null;
+      let levelOfControl = "";
+      if (ExtApi.privacy) {
+        try {
+          const g = await ExtApi.privacy.getPasswordSaving();
+          browserValue = g.value;
+          levelOfControl = g.levelOfControl;
+        } catch (e) {
+          /* 读不到就留空，由设置页如实显示未知 */
+        }
+      }
+      return {
+        supported: !!ExtApi.privacy,
+        enabled,
+        browserSavesPasswords: browserValue,
+        levelOfControl,
       };
     }
 

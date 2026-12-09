@@ -104,6 +104,13 @@ button.ghost {
 .ed-mini:hover { background: #f2f6ff; }
 .ed-crow { display: flex; gap: 6px; margin-bottom: 6px; }
 .ed-crow input { margin: 0; min-width: 0; }
+/* 编辑器内新建模板/分类的内联展开区（1.3.5）：不叠弹窗，popup 面板本身是单视图 */
+.ed-sub {
+  border: 1px solid #dfe5ef; border-radius: 9px; padding: 8px 9px; margin: 0 0 9px;
+  background: #f8fafd;
+}
+.ed-sub .ed-passrow { margin-bottom: 6px; }
+.ed-sub .err { margin-top: 4px; min-height: 0; }
 .ed-fav { display: flex; align-items: center; gap: 6px; margin: 8px 0 4px; color: #1c2333; font-size: 12.5px; }
 .ed-fav input { width: auto; margin: 0; }
 /* 长表单里保存按钮始终可见：sticky 让它贴在滚动区底部，而不是被滚动位置截断。 */

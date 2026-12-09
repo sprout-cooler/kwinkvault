@@ -35,6 +35,8 @@
     autoFillEnabled: true,
     autoSubmitEnabled: false,
     captureEnabled: true,
+    // 接管浏览器内置密码管理器（1.3.5）：默认接管，关掉浏览器的「保存密码？」提示
+    takeoverPasswordManager: true,
     platform: "extension",
   };
 

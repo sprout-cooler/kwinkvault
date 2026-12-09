@@ -34,6 +34,7 @@ async function refreshStatus() {
   $("#c-name").value = st.config.deviceName || "";
   $("#p-fill").checked = !!st.config.autoFillEnabled;
   $("#p-capture").checked = !!st.config.captureEnabled;
+  $("#p-takeover").checked = st.config.takeoverPasswordManager !== false;
   $("#p-remember").checked = st.config.rememberKey !== false;
   $("#p-interval").value = String(st.config.syncIntervalMinutes || 5);
 
@@ -54,6 +55,8 @@ async function refreshStatus() {
   $("#c-recheck").hidden = !pairedNoVault;
 
   renderUnlockBox(st);
+  // 接管状态要向浏览器侧核对（可能被别的扩展或企业策略改过），故单独拉一次
+  refreshTakeoverHint();
 }
 
 function renderUnlockBox(st) {
@@ -408,6 +411,52 @@ $("#p-fill").addEventListener("change", savePrefs);
 $("#p-capture").addEventListener("change", savePrefs);
 $("#p-remember").addEventListener("change", savePrefs);
 $("#p-interval").addEventListener("change", savePrefs);
+
+// 接管浏览器密码管理器：单独走 SET_TAKEOVER —— 它要落到浏览器设置上，
+// 不能只存本地配置，否则开关显示「已关」但浏览器仍在弹保存提示。
+$("#p-takeover").addEventListener("change", async () => {
+  const enable = $("#p-takeover").checked;
+  const r = await send({ type: "SET_TAKEOVER", enable });
+  if (r && r.error) {
+    $("#p-takeover").checked = !enable;
+    msg("#p-msg", "❌ " + r.error, true);
+    return;
+  }
+  if (r && r.ok === false) {
+    // 没生效就如实回滚开关，别让界面显示与浏览器实际状态不一致
+    $("#p-takeover").checked = !enable;
+    msg("#p-msg", "❌ " + (r.message || "设置未生效"), true);
+    await refreshTakeoverHint();
+    return;
+  }
+  msg("#p-msg", enable ? "✅ 已接管浏览器密码管理器" : "✅ 已交还浏览器密码管理器");
+  await refreshTakeoverHint();
+});
+
+/** 如实展示浏览器侧的实际接管状态（浏览器设置可能被别的扩展或企业策略改动） */
+async function refreshTakeoverHint() {
+  const hint = $("#p-takeover-hint");
+  const r = await send({ type: "TAKEOVER_STATUS" });
+  if (!r) return;
+  if (!r.supported) {
+    hint.hidden = false;
+    hint.textContent = "当前浏览器不支持接管密码管理器（Safari 无此 API），该开关无效。";
+    $("#p-takeover").disabled = true;
+    return;
+  }
+  $("#p-takeover").disabled = false;
+  if (r.levelOfControl === "controlled_by_other_extensions") {
+    hint.hidden = false;
+    hint.textContent = "浏览器密码管理器当前由其它扩展接管，本插件无法修改（不影响本插件自身的捕获与填充）。";
+    return;
+  }
+  if (r.enabled && r.browserSavesPasswords === true) {
+    hint.hidden = false;
+    hint.textContent = "浏览器仍在提示保存密码（可能被浏览器设置或企业策略覆盖），本插件的捕获提示会与它同时出现。";
+    return;
+  }
+  hint.hidden = true;
+}
 
 async function savePrefs() {
   const r = await send({

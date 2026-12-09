@@ -22,6 +22,24 @@ async function send(msg) {
   }
 }
 
+/**
+ * 把模板的字段名并入条目的自定义字段：只补齐缺失项，同名字段不覆盖已填值。
+ * 返回新增字段数。与 Web 端 app.js 的同名函数语义一致。
+ */
+function applyTemplateToCustom(tpl, custom) {
+  const list = custom || [];
+  const existing = new Set(list.map((c) => String(c.name || "").trim()).filter(Boolean));
+  let added = 0;
+  for (const name of (tpl && tpl.fields) || []) {
+    const n = String(name || "").trim();
+    if (!n || existing.has(n)) continue;
+    list.push({ name: n, value: "" });
+    existing.add(n);
+    added++;
+  }
+  return added;
+}
+
 /** 顶部横幅提示（解锁后的"主密码已更新"之类，比 alert 不打断） */
 function flash(msg, bad) {
   let el = document.getElementById("flash");
@@ -561,11 +579,32 @@ async function renderEditor(id) {
         .map((t, i) => `<option value="${i}">${esc(t.name)}</option>`)
         .join("")}</select>
       <button class="ed-mini" id="e-apply-tpl" type="button">套用字段</button>
+      <button class="ed-mini" id="e-new-tpl" type="button">＋ 新建</button>
+    </div>
+    <div id="e-tpl-new" hidden class="ed-sub">
+      <div class="ed-passrow">
+        <input id="e-tpl-name" placeholder="模板名称，如：手机号 + 备用邮箱" style="flex:1" />
+        <button class="ed-mini" id="e-tpl-save" type="button">创建并套用</button>
+      </div>
+      <div class="hint" style="margin:2px 0 4px">字段名（已按本条记录的自定义字段预填，可增删改）</div>
+      <div id="e-tpl-fields"></div>
+      <button class="ghost" id="e-tpl-addf" style="margin-top:0;font-size:12px">＋ 添加字段</button>
+      <div class="err" id="e-tpl-err"></div>
     </div>
     <label>分类</label>
-    <select id="e-category"><option value="">未分类</option>${(extras.categories || [])
-      .map((c) => `<option value="${esc(c)}" ${p.category === c ? "selected" : ""}>${esc(c)}</option>`)
-      .join("")}</select>
+    <div class="ed-passrow">
+      <select id="e-category" style="flex:1"><option value="">未分类</option>${(extras.categories || [])
+        .map((c) => `<option value="${esc(c)}" ${p.category === c ? "selected" : ""}>${esc(c)}</option>`)
+        .join("")}</select>
+      <button class="ed-mini" id="e-new-cat" type="button">＋ 新建</button>
+    </div>
+    <div id="e-cat-new" hidden class="ed-sub">
+      <div class="ed-passrow">
+        <input id="e-cat-name" placeholder="分类名称，如：工作 / 财务" style="flex:1" />
+        <button class="ed-mini" id="e-cat-save" type="button">创建并使用</button>
+      </div>
+      <div class="err" id="e-cat-err"></div>
+    </div>
     <label>标题</label><input id="e-title" value="${esc(p.title || "")}" />
     <label>用户名 / 邮箱</label><input id="e-user" autocomplete="off" value="${esc(p.username || "")}" />
     <label>密码</label>
@@ -675,16 +714,105 @@ async function renderEditor(id) {
     if (raw === "") return flash("请先选择一个模板");
     const tpl = (extras.templates || [])[Number(raw)];
     if (!tpl) return flash("请先选择一个模板");
-    const existing = new Set(custom.map((c) => String(c.name || "").trim()).filter(Boolean));
-    let added = 0;
-    for (const name of tpl.fields || []) {
-      if (existing.has(name)) continue;
-      custom.push({ name, value: "" });
-      existing.add(name);
-      added++;
-    }
+    const added = applyTemplateToCustom(tpl, custom);
     renderCustom();
     flash(added ? `已套用「${tpl.name}」，新增 ${added} 个字段` : "模板字段都已存在，未重复添加");
+  });
+
+  /* ── 编辑器内新建模板（1.3.5）：内联展开，不用弹窗（popup 是单视图，叠弹窗会冲掉编辑器） ── */
+  const tplFields = custom.map((c) => String(c.name || "").trim()).filter(Boolean);
+  const renderTplFields = () => {
+    const box = $("#e-tpl-fields");
+    box.innerHTML = tplFields
+      .map(
+        (f, i) => `<div class="ed-passrow">
+          <input data-tf="${i}" value="${esc(f)}" placeholder="字段名 ${i + 1}" style="flex:1" />
+          <button class="ed-mini" data-tfx="${i}" type="button">移除</button>
+        </div>`,
+      )
+      .join("");
+    box.querySelectorAll("[data-tf]").forEach((el) =>
+      el.addEventListener("input", () => (tplFields[Number(el.dataset.tf)] = el.value)),
+    );
+    box.querySelectorAll("[data-tfx]").forEach((el) =>
+      el.addEventListener("click", () => {
+        tplFields.splice(Number(el.dataset.tfx), 1);
+        renderTplFields();
+      }),
+    );
+  };
+  const tplBox = $("#e-tpl-new");
+  $("#e-new-tpl").addEventListener("click", () => {
+    const show = tplBox.hidden;
+    tplBox.hidden = !show;
+    if (show) {
+      // 字段名按本条记录已用的自定义字段预填：手边就有现成结构，不必重敲
+      if (!tplFields.length) {
+        for (const c of custom) {
+          const n = String(c.name || "").trim();
+          if (n && !tplFields.includes(n)) tplFields.push(n);
+        }
+      }
+      renderTplFields();
+      $("#e-tpl-name").focus();
+    }
+  });
+  $("#e-tpl-addf").addEventListener("click", () => {
+    tplFields.push("");
+    renderTplFields();
+  });
+  $("#e-tpl-save").addEventListener("click", async () => {
+    const err = $("#e-tpl-err");
+    err.textContent = "";
+    const name = $("#e-tpl-name").value.trim();
+    if (!name) return (err.textContent = "请填写模板名称");
+    const clean = tplFields.map((f) => String(f || "").trim()).filter(Boolean);
+    if (!clean.length) return (err.textContent = "模板至少需要 1 个字段名");
+    const next = { templates: [...(extras.templates || []), { name, fields: clean }], categories: extras.categories || [] };
+    const r = await send({ type: "SAVE_EXTRAS", extras: next });
+    if (r && r.error) return (err.textContent = "保存失败：" + r.error);
+    extras = next;
+    tplBox.hidden = true;
+    const sel = $("#e-template");
+    sel.innerHTML =
+      `<option value="">选择模板…</option>` +
+      next.templates.map((t, i) => `<option value="${i}">${esc(t.name)}</option>`).join("");
+    sel.value = String(next.templates.length - 1);
+    const added = applyTemplateToCustom(next.templates[next.templates.length - 1], custom);
+    renderCustom();
+    flash(`模板「${name}」已创建并套用${added ? `，新增 ${added} 个字段` : ""}`);
+  });
+
+  /* ── 编辑器内新建分类（1.3.5） ── */
+  const catBox = $("#e-cat-new");
+  $("#e-new-cat").addEventListener("click", () => {
+    catBox.hidden = !catBox.hidden;
+    if (!catBox.hidden) $("#e-cat-name").focus();
+  });
+  $("#e-cat-name").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      $("#e-cat-save").click();
+    }
+  });
+  $("#e-cat-save").addEventListener("click", async () => {
+    const err = $("#e-cat-err");
+    err.textContent = "";
+    const name = $("#e-cat-name").value.trim();
+    if (!name) return (err.textContent = "请填写分类名称");
+    if ((extras.categories || []).includes(name)) return (err.textContent = "该分类已存在");
+    const next = { templates: extras.templates || [], categories: [...(extras.categories || []), name] };
+    const r = await send({ type: "SAVE_EXTRAS", extras: next });
+    if (r && r.error) return (err.textContent = "保存失败：" + r.error);
+    extras = next;
+    const sel = $("#e-category");
+    sel.innerHTML =
+      `<option value="">未分类</option>` +
+      next.categories.map((c) => `<option value="${esc(c)}">${esc(c)}</option>`).join("");
+    sel.value = name;
+    $("#e-cat-name").value = "";
+    catBox.hidden = true;
+    flash(`分类「${name}」已创建并选中`);
   });
   $("#e-eye").addEventListener("click", () => {
     const inp = $("#e-pass");

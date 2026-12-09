@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "KwinkVault",
-  "version": "1.3.4",
+  "version": "1.3.5",
   "description": "与飞牛 fnOS 上的 KwinkVault 密码保险库同步：登录页自动填充、凭据捕获，端到端加密，NAS 只存密文。",
   "homepage_url": "https://blog.kwink.cn",
   "icons": {
@@ -18,7 +18,7 @@
       "32": "icons/icon-32.png"
     }
   },
-  "permissions": ["storage", "alarms", "identity", "tabs"],
+  "permissions": ["storage", "alarms", "identity", "tabs", "privacy"],
   "optional_host_permissions": ["http://*/*", "https://*/*"],
   "content_scripts": [
     {
