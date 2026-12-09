@@ -362,11 +362,11 @@ server {
 
 `extension/dist/` 下有现成的三端 zip（版本 `1.3.4`），也可自行 `cd extension && node build.js` 构建。
 
-| 浏览器 | 本地加载 | 商店包 |
+| 浏览器 | 本地加载 | 商店包（`releases/` 归档） |
 |---|---|---|
-| Chrome | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.4.zip` |
-| Edge | `edge://extensions` → 开发人员模式 → 加载解压缩 | `kwinkvault-edge-1.3.4.zip` |
-| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入 | `kwinkvault-firefox-1.3.4.zip` |
+| Chrome | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.4_20261209.zip` |
+| Edge | `edge://extensions` → 开发人员模式 → 加载解压缩 | `kwinkvault-edge-1.3.4_20261209.zip` |
+| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入 | `kwinkvault-firefox-1.3.4_20261209.zip` |
 
 ### 5.2 一键配对（推荐）
 
@@ -616,6 +616,8 @@ node tools/build-fpk.js
 - 每次 `node tools/build-fpk.js` 自动递增 `manifest.version`（默认 patch），同步更新 `lib/api.js` 的 `APP_VERSION`；版本号与 Git tag 强绑定，已存在的 tag 直接拒绝复用
 - **NAS 应用版本（当前 1.2.7）与插件版本（当前 1.3.4）独立演进**，允许不同
 - 所有 `.fpk` / 插件 zip 只落 `releases/`，命名 `<appname>_<version>_<platform>_<日期>.fpk`，**只新增不覆盖**
+- 插件 zip 由 `extension/build.js` 自动归档，命名 `kwinkvault-<target>_<version>_<日期>.zip`；同一天重复构建时按**载荷内容哈希**判重，内容一致则复用既有包，不产生 `_1` / `_2` 重复品（zip 内嵌构建时间戳，字节级 md5 每次都变，不可用于判重）
+- `node tools/verify-extension-zip.mjs` 校验三端 zip：结构、manifest 版本、关键文件、新功能标记，并与 `releases/` 归档做逐字节载荷比对
 - 每次构建追加一条 `releases/build-log.json`；版本化产物与构建记录须提交 Git 留档
 - 常用参数：`--bump minor` / `--set-version X.Y.Z` / `--tag` / `--check` / `--no-bump`
 - Docker 镜像用 `bash tools/publish-image.sh` 发布：版本同样从 `manifest.version` 读取，同时打 `:版本` 与 `:latest`，避免镜像 tag 与 fpk 版本漂移；脚本不接触口令，前置条件是本机已 `docker login`
@@ -629,6 +631,7 @@ node tools/build-fpk.js
 | 网关链路 `tools/test-gateway.mjs`（含活体） | 23 通过 / 0 失败 |
 | 加密 / CSV / 无 WebCrypto / shim 单测 | 43 / 37 / 22 / 35 通过，0 失败 |
 | 模板与分类新增验证 | `tools/test-extras.mjs` 9 通过 / 0 失败；`tools/test-extras-api.mjs` 13 通过 / 0 失败（含未登录、Cookie 跨端口无效、非法密文 400、密文落盘不含明文）；本地浏览器 E2E 实测模板新建、套用两个字段、分类新建、条目保存与分类筛选均通过 |
+| 插件发布包（1.3.4） | `node tools/verify-extension-zip.mjs` 全项通过：三端 zip 各 18 个条目、manifest 版本 1.3.4、`manifest.json` 位于根目录、模板套用与分类与 extras 标记齐全、布局修复样式在位；`releases/` 三份归档与 `extension/dist/` 目录逐字节载荷比对一致 |
 | Docker 镜像构建 | 成功：实测拉取官方 `node:22-alpine` 并完成构建，产物 `linux/amd64`、非 root、OCI 元数据齐全；构建上下文 156.39kB |
 | 官方镜像发布（1.2.7） | `kwink/kwinkvault:1.2.7` 与 `:latest` 已推送 Docker Hub 公开仓库，两者 digest 同为 `sha256:ac307a874026909735dd13dbc9eaacdba69716892144285c610ccfa0d2786b11`；版本由 `kwinkvault/manifest` 读取，未手写 |
 | 官方镜像发布（历史 1.2.4） | `kwink/kwinkvault:1.2.4` 与 `:latest` 曾推送 Docker Hub 公开仓库，digest `sha256:02ec8568…cf28`；当时删掉本地镜像后匿名实拉成功、镜像可运行（Node v22.23.4） |

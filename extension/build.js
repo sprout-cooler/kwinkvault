@@ -2,15 +2,17 @@
  * 浏览器插件构建脚本：同一份源码产出 Chrome / Edge / Firefox 的可安装目录与分发 zip。
  *
  * 用法：
- *   node build.js                  # 构建全部目标（含 zip）
+ *   node build.js                  # 构建全部目标（含 zip + 归档 releases/）
  *   node build.js chrome firefox   # 只构建指定目标
  *   node build.js --no-zip         # 只出目录，不打 zip
+ *   node build.js --no-archive     # 出 zip 但不归档到 releases/
  *
  * 产物：
  *   dist/chrome/     Chrome（MV3 service worker）
  *   dist/edge/       Edge（基于 Chromium，MV3 与 Chrome 同构 + Edge 商店差异字段）
  *   dist/firefox/    Firefox（MV3 background.scripts + gecko id）
  *   dist/kwinkvault-<target>-<version>.zip   可直接上传商店的包
+ *   releases/kwinkvault-<target>-<version>_<YYYYMMDD>.zip   版本化归档（只新增不覆盖）
  *
  * 结构约定：
  *   src/manifest.base.json   公共字段
@@ -24,10 +26,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const zlib = require("node:zlib");
+const crypto = require("node:crypto");
+const { execFileSync } = require("node:child_process");
 
 const ROOT = __dirname;
 const SRC = path.join(ROOT, "src");
 const DIST = path.join(ROOT, "dist");
+const RELEASES = path.join(ROOT, "..", "releases");
 const SHARED_DIR = path.join(ROOT, "..", "shared");
 const SHARED_CRYPTO = path.join(SHARED_DIR, "vault-crypto.js");
 // 复用与 fpk 构建同一份内联逻辑：产物是「vault-crypto.js + 内联 subtle-shim.js」合成包。
@@ -39,6 +44,11 @@ const TARGETS = ["chrome", "firefox", "edge"];
 
 // 商店上传用 zip；本地「加载已解压」不需要
 const ZIP_NAME = { chrome: "chrome", firefox: "firefox", edge: "edge" };
+
+// 本次构建归档到 releases/ 的文件（打包结束后统一提示）
+const archived = [];
+// 本次真正新落盘的归档（复用既有包的不算，避免台账重复记录）
+const newlyArchived = [];
 
 const COPY_SRC = [
   ["background.js", "background.js"],
@@ -196,7 +206,87 @@ function verifyZip(file) {
   return names;
 }
 
-function pack(target, manifest) {
+/**
+ * 载荷内容哈希：只覆盖 zip 里真正会随代码变化的内容（文件相对路径 + 文件字节），
+ * 不含 zip 头里的时间戳。同一份源码构建两次，载荷哈希相同；改一行代码，哈希必变。
+ * 用途：同一天重复构建时判重，避免 releases/ 里堆出内容相同的 _1 / _2 重复包。
+ */
+function payloadHash(dir) {
+  const h = crypto.createHash("sha256");
+  for (const f of walkFiles(dir).sort((a, b) => (a.rel < b.rel ? -1 : a.rel > b.rel ? 1 : 0))) {
+    h.update(f.rel);
+    h.update("\0");
+    h.update(fs.readFileSync(f.full));
+    h.update("\0");
+  }
+  return h.digest("hex");
+}
+
+/**
+ * 版本化归档：把 dist/ 里的 zip 复制到 releases/，命名带版本+日期。
+ * 只新增不覆盖（极端同日同版本且载荷不同的碰撞追加 _n）；用复制而非移动 ——
+ * dist/ 下的 zip 还要供本地直接取用，删掉会让 README 里的路径失效。
+ */
+function archiveToReleases(zipFile, outDir) {
+  fs.mkdirSync(RELEASES, { recursive: true });
+  const base = path.basename(zipFile, ".zip");
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  const hash = payloadHash(outDir);
+
+  const prefix = `${base}_${date}`;
+  const existing = fs.readdirSync(RELEASES).filter((f) => f.startsWith(prefix) && f.endsWith(".zip"));
+  for (const f of existing) {
+    const p = path.join(RELEASES, f);
+    // 既有归档的载荷哈希取自它自己的内容：解出条目名与字节再算，
+    // 与本次构建的 payloadHash 用同一套口径，可直接比较。
+    if (zipPayloadHash(p) === hash) return { path: p, created: false }; // 内容一致，复用既有归档
+  }
+
+  let dst = path.join(RELEASES, `${prefix}.zip`);
+  let n = 1;
+  while (fs.existsSync(dst)) {
+    dst = path.join(RELEASES, `${prefix}_${n++}.zip`);
+  }
+
+  fs.copyFileSync(zipFile, dst);
+  return { path: dst, created: true };
+}
+
+/** 读取 zip 条目并按同一口径算载荷哈希（需解压出字节） */
+function zipPayloadHash(zipFile) {
+  const buf = fs.readFileSync(zipFile);
+  const eocd = buf.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  if (eocd < 0) return null;
+  const total = buf.readUInt16LE(eocd + 10);
+  let p = buf.readUInt32LE(eocd + 16);
+  const entries = [];
+  for (let i = 0; i < total; i++) {
+    const method = buf.readUInt16LE(p + 10);
+    const csize = buf.readUInt32LE(p + 20);
+    const nameLen = buf.readUInt16LE(p + 28);
+    const extraLen = buf.readUInt16LE(p + 30);
+    const commentLen = buf.readUInt16LE(p + 32);
+    const localOff = buf.readUInt32LE(p + 42);
+    const name = buf.toString("utf8", p + 46, p + 46 + nameLen);
+    const lNameLen = buf.readUInt16LE(localOff + 26);
+    const lExtraLen = buf.readUInt16LE(localOff + 28);
+    const start = localOff + 30 + lNameLen + lExtraLen;
+    const raw = buf.subarray(start, start + csize);
+    const data = method === 0 ? raw : zlib.inflateRawSync(raw);
+    entries.push({ name, data });
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  const h = crypto.createHash("sha256");
+  for (const e of entries.sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))) {
+    h.update(e.name);
+    h.update("\0");
+    h.update(e.data);
+    h.update("\0");
+  }
+  return h.digest("hex");
+}
+
+function pack(target, manifest, archive) {
   const outDir = path.join(DIST, target);
   const base = `kwinkvault-${ZIP_NAME[target]}`;
   const outFile = path.join(DIST, `${base}-${manifest.version}.zip`);
@@ -216,12 +306,59 @@ function pack(target, manifest) {
   const names = verifyZip(outFile); // 回读校验，坏包不出门
   const kb = (fs.statSync(outFile).size / 1024).toFixed(1);
   console.log(`  📦 ${path.basename(outFile)}  ${names.length} 个文件 / ${kb} KB`);
+
+  if (archive) {
+    const r = archiveToReleases(outFile, outDir);
+    archived.push(r.path);
+    if (r.created) newlyArchived.push(r.path);
+    console.log(`  📚 已归档到 ${path.relative(path.join(ROOT, ".."), r.path)}${r.created ? "" : "（内容一致，复用既有归档）"}`);
+  }
   return outFile;
+}
+
+/**
+ * 追加构建台账：把本次归档的插件 zip 记进 releases/build-log.json。
+ * 与 fpk 记录同处一个数组，用 kind 区分（fpk 记录没有 kind 字段，靠 fpk 字段识别）。
+ */
+function appendBuildLog(archivedFiles, version) {
+  const logPath = path.join(RELEASES, "build-log.json");
+  let list = [];
+  if (fs.existsSync(logPath)) {
+    try {
+      list = JSON.parse(fs.readFileSync(logPath, "utf8"));
+      if (!Array.isArray(list)) list = [];
+    } catch {
+      list = [];
+    }
+  }
+  let commit = null;
+  try {
+    commit = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+      cwd: path.join(ROOT, ".."),
+      encoding: "utf8",
+      stdio: ["ignore", "pipe", "ignore"],
+    }).trim() || null;
+  } catch {
+    commit = null;
+  }
+  list.push({
+    ts: new Date().toISOString(),
+    kind: "extension",
+    appname: "kwinkvault",
+    version,
+    platform: "browser",
+    zips: archivedFiles.map((p) => path.basename(p)),
+    commit,
+    note: "extension build",
+  });
+  fs.writeFileSync(logPath, JSON.stringify(list, null, 2) + "\n", "utf8");
+  return logPath;
 }
 
 function main() {
   const argv = process.argv.slice(2);
   const noZip = argv.includes("--no-zip");
+  const noArchive = argv.includes("--no-archive");
   const want = argv.filter((a) => TARGETS.includes(a));
   const unknown = argv.filter((a) => !a.startsWith("--") && !TARGETS.includes(a));
   if (unknown.length) {
@@ -231,9 +368,18 @@ function main() {
 
   console.log("🔧 构建浏览器插件…\n");
   const packed = [];
+  const versions = new Set();
   for (const t of targets) {
     const manifest = build(t);
-    if (!noZip) packed.push(pack(t, manifest));
+    versions.add(manifest.version);
+    if (!noZip) packed.push(pack(t, manifest, !noArchive));
+  }
+
+  // 只有真正新归档出包时才写台账：复用既有包（幂等命中）不重复记一条
+  if (newlyArchived.length) {
+    const v = [...versions].join(",");
+    appendBuildLog(newlyArchived, v);
+    console.log(`\n📋 已写入 ${path.relative(path.join(ROOT, ".."), path.join(RELEASES, "build-log.json"))}`);
   }
 
   console.log(`\n完成。产物在 ${path.relative(process.cwd(), DIST)}/`);
@@ -246,6 +392,8 @@ function main() {
     console.log("  Chrome Web Store : https://chrome.google.com/webstore/devconsole");
     console.log("  Edge Add-ons     : https://partner.microsoft.com/dashboard/microsoftedge");
     console.log("  Firefox AMO      : https://addons.mozilla.org/developers/");
+    console.log("\n版本化归档（已在 releases/，须提交 Git 留档）：");
+    for (const p of archived) console.log(`  ${path.basename(p)}`);
   }
 }
 
