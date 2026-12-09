@@ -609,7 +609,8 @@ if (onlyCheck) {
               "    git add releases/",
               `    git commit -m "v${VERSION}: <本次改动>"`,
               `    git tag -a v${VERSION} -m "release v${VERSION}"`,
-              "    git push origin main --tags && git push mirror main --tags",
+              "    git push <每个远端> main --tags   # 远端名以 git remote 为准",
+              "    # tag 推到 GitHub 后，CI 会把本版产物发到三平台「发行版」（fpk + 插件 zip）",
               "",
             ].join("\n"),
           );

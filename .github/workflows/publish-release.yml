@@ -1,0 +1,107 @@
+name: 发布发行版
+
+# 推 tag 触发：把 releases/ 下的最终产物（fpk + 插件 zip）发到
+# GitHub / Gitee / GitCode 三个平台的「发行版」页面并挂上附件。
+#
+# 触发方式：本地构建完成后打 tag 并推送（见 tools/release.ps1 或 npm run release）。
+# 幂等：发行版已存在则复用，只补传缺失的附件；同名附件跳过不覆盖。
+#
+# 需要的 Secrets（仓库 Settings → Secrets and variables → Actions）：
+#   GITEE_TOKEN    Gitee 私人令牌（需 projects 权限）
+#   GITCODE_TOKEN  GitCode / AtomGit 用户访问令牌
+#   GITHUB_TOKEN   Actions 内置的 GITHUB_TOKEN 即可，勾选 contents: write 权限
+#
+# 若某平台未配置令牌，该平台会被跳过（不阻塞其余平台）。
+# 需要严格模式时给 workflow 传输入 strict=true。
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "[0-9]*"      # 兼容不带 v 前缀的 tag（如 kwinkvault 早期的 1.2.6）
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "要发布的 tag（留空则按 manifest 版本推算）"
+        required: false
+        type: string
+      strict:
+        description: "任一平台缺令牌即失败"
+        required: false
+        default: "false"
+        type: string
+
+permissions:
+  contents: write
+
+concurrency:
+  group: publish-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    # 需要检出完整历史与全部 tag：附件与 tag 都要拿全
+    runs-on: ubuntu-latest
+    steps:
+      - name: 检出代码（含完整历史与 tag）
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: 准备 Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: 关闭 Git 凭据助手
+        # CI 里用令牌直接认证；凭据助手会尝试弹窗/落盘，既无必要也会在
+        # 无人值守环境报错（"git-credential-manager.exe: No such file"）。
+        run: |
+          git config --global credential.helper ""
+          git config --global --unset-all credential.helper 2>/dev/null || true
+
+      - name: 解析本次 tag
+        id: meta
+        run: |
+          set -euo pipefail
+          TAG="${{ inputs.tag }}"
+          if [ -z "$TAG" ]; then
+            # push 触发时用被推的 tag；手动触发时取最新 tag
+            if [ "${{ github.event_name }}" = "push" ]; then
+              TAG="${GITHUB_REF#refs/tags/}"
+            else
+              TAG="$(git tag --sort=-v:refname | head -1)"
+            fi
+          fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "将要发布发行版: $TAG"
+
+      - name: 预演（确认附件与平台映射正确）
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          set -euo pipefail
+          node scripts/publish-release.mjs \
+            --tag "${{ steps.meta.outputs.tag }}" \
+            --dry-run
+
+      - name: 发布到三平台
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
+          GITCODE_TOKEN: ${{ secrets.GITCODE_TOKEN }}
+        run: |
+          set -euo pipefail
+          ARGS=(--tag "${{ steps.meta.outputs.tag }}")
+          if [ "${{ inputs.strict }}" = "true" ]; then
+            ARGS+=(--strict)
+          fi
+          node scripts/publish-release.mjs "${ARGS[@]}"
+
+      - name: 汇总
+        if: always()
+        run: |
+          echo "=== 发行版发布完成 ==="

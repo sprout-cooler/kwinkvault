@@ -55,6 +55,61 @@
 
 ---
 
+## 发行版发布（推 tag 即自动发布）
+
+打包产物（`releases/` 下的 fpk 与浏览器插件 zip）会在**推 tag 之后**由 CI 自动发布到
+GitHub / Gitee / GitCode 三个平台的「发行版」页面，并挂上附件供用户下载。
+
+```bash
+# 1) 构建（自动递增版本号，产物落在 releases/）
+node scripts/build-fpk.js <包目录> --tag      # KwinkGuide 用：bash scripts/build.sh --tag
+
+# 2) 提交并推送 tag —— 推到 GitHub 即触发 CI
+git add releases/ && git commit -m "v<版本>: <本次改动>"
+git push <每个远端> main --tags
+```
+
+CI 会做三件事：
+
+1. **预演**：先跑一次 `--dry-run`，确认附件清单与三平台映射正确（失败即中止，不会发半成品）
+2. **发布**：创建发行版并上传附件
+3. **幂等**：发行版已存在就复用，同名附件跳过不覆盖 —— 重跑安全
+
+### 需要配置一次的 Secrets
+
+在 GitHub 仓库 `Settings → Secrets and variables → Actions` 添加：
+
+| Secret | 说明 |
+|---|---|
+| `GITEE_TOKEN` | Gitee 私人令牌，勾选 `projects` 权限 |
+| `GITCODE_TOKEN` | GitCode / AtomGit 用户访问令牌 |
+| `GITHUB_TOKEN` | Actions 内置，无需添加（工作流已申请 `contents: write`） |
+
+未配置某个平台的令牌时，该平台会被跳过（不影响其余平台）。
+
+### 本地手动发布（CI 不可用时的兜底）
+
+```bash
+export GITHUB_TOKEN=... GITEE_TOKEN=... GITCODE_TOKEN=...
+node scripts/publish-release.mjs --dry-run     # 先预演
+node scripts/publish-release.mjs                # 真发布
+```
+
+平台归属写在 `release.config.json`（CI 里 `actions/checkout` 只有 GitHub 远端，
+Gitee / GitCode 的 owner/repo 从这里取）。也可用环境变量
+`GITHUB_OWNER` / `GITEE_OWNER` / `GITCODE_OWNER` 等覆盖。
+
+### 附件体积限制
+
+| 平台 | 单附件上限 | 仓库总额 |
+|---|---|---|
+| GitHub | 2 GiB | 无限制 |
+| Gitee | 100 MB（GVP 200 MB） | 1 GB（GVP 20 GB） |
+
+超过上限时脚本会在**发布前**报错，而不是上传到一半才失败。
+
+> 注：飞牛应用中心上架是另一条链路（需人工提交审核），不由本流程覆盖。
+
 ## <a id="deploy"></a>一、两种部署形态（只选其一）
 
 **问：可以只用 Docker + 浏览器插件吗？** 可以，这正是 1.2.4 起新增的独立形态，完全不需要飞牛 fnOS。  

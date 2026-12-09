@@ -1,0 +1,15 @@
+{
+  "$comment": "发行版发布目标。CI 里 actions/checkout 只配 GitHub 远端，Gitee/GitCode 的 owner/repo 从这里取；本地可用 GITHUB_OWNER/GITEE_OWNER/GITCODE_OWNER 等环境变量覆盖。",
+  "github": {
+    "owner": "sprout-cooler",
+    "repo": "kwinkvault"
+  },
+  "gitee": {
+    "owner": "cool_fashion_palace_2514978304",
+    "repo": "kwinkvault"
+  },
+  "gitcode": {
+    "owner": "qq_38832318",
+    "repo": "kwinkvault"
+  }
+}

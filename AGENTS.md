@@ -182,6 +182,62 @@
 
 ---
 
+## 🔺 0-F. 发行版自动发布（与铁律 0、0-B、0-C、0-D、0-E 同层）
+
+**打包完成必须能「一键发发行版」：产物自动挂到三平台「发行版」页面，幂等、令牌不入库。**
+
+**tag ≠ 发行版** —— tag 是指针，用户实际下载的是发行版页面上的附件。
+**只打 tag 不发发行版，等于把包留在没人拿得到的地方。**
+
+**标准链路**：
+
+```
+构建（版本自动递增，产物落 releases/）
+  → 打注解 tag（版本号与 tag 强绑定）
+  → 推 tag 到各远端
+  → CI 自动创建发行版 + 上传附件（GitHub / Gitee / GitCode）
+```
+
+**✅ 必须做的：**
+
+- **平台覆盖**：至少 GitHub + Gitee（国内下载入口），有 GitCode 则一并。
+- **附件范围**：`.fpk` 应用安装包 **与** 浏览器插件分发 zip，缺一不可。
+- **幂等**：发行版已存在 → 复用并补齐缺失附件；同名附件 → 跳过不覆盖。**重跑必须安全。**
+- **令牌来源**：只从环境变量 / CI Secrets 读，**绝不写进仓库、文档、提交记录、日志**。
+- **预演**：发布前先跑 `--dry-run` 确认附件清单与平台映射，失败即中止 —— 不发半成品。
+- **体积预检**：发布前校验附件体积（GitHub 单件 2GiB、Gitee 单件 100MB、仓库总额 1GB）。
+- **失败可见**：平台返回的原始错误必须打出来，**不许把「上传失败」说成「已发布」**。
+
+**❌ 禁止：**
+
+- **禁止把 tag 当成发行版** —— 用户不会 clone 仓库翻 `releases/`。
+- **禁止把令牌写进仓库 / 提交信息 / 文档 / 日志。**
+- **禁止覆盖同名附件** —— 已发布的包被换掉是严重事故。
+- **禁止只在 GitHub 发** —— 国内用户从 Gitee 下载。
+- **禁止只发 fpk 不发插件 zip** —— 插件是独立交付物。
+- **禁止不做 dry-run 就直接发。**
+
+**三平台 API 差异必须各自适配**（别想当然，形状不一样）：
+
+| 平台 | 建发行版 | 传附件 | 认证 |
+| --- | --- | --- | --- |
+| GitHub | `POST /repos/{o}/{r}/releases` | `POST https://uploads.github.com/.../assets?name=` | `Authorization: Bearer` |
+| Gitee | `POST /api/v5/repos/{o}/{r}/releases` | `POST .../releases/{id}/attach_files`（multipart，`file`） | `access_token` query |
+| GitCode | `POST /api/v5/repos/{o}/{r}/releases` | **两段式**：`GET .../releases/{tag}/upload_url` → `PUT` | `access_token` query |
+
+**落地做法**：
+
+- `scripts/publish-release.mjs` —— 平台无关的发布脚本（owner/repo 从 `release.config.json`
+  或环境变量取；附件从 `releases/` 按版本推断，fpk 按应用版本筛、插件 zip 按插件版本筛）。
+- `.github/workflows/publish-release.yml` —— 推 tag 触发，先预演后发布。
+- CI 里要 `git config --global credential.helper ""`（凭据助手在无人值守环境会报错）。
+
+**判定口诀：**
+
+> **「tag 是指针，发行版才是货架；包进不了货架，用户就拿不到货。」**
+
+---
+
 ## 1. 本项目专项规则
 
 （按项目实际情况填写。通用规则见上级 `AGENTS.md`。）
