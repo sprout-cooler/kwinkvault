@@ -73,10 +73,13 @@ console.log("══ 1. 令牌存储 ══");
   assert(!r2.stdout.includes("TESTTOKEN_ABC123"),
     "--show-tokens 不显示令牌内容（只显示来源与长度）");
 
-  // 令牌文件应落在隔离的 HOME 下，且不在项目内
-  const tokenPath = path.join(fakeHome, ".workbuddy", "credentials", "fpk-release", "tokens.json");
-  assert(fs.existsSync(tokenPath), "令牌文件写入用户级目录");
-  assert(!fs.existsSync(path.join(tmp, "tokens.json")), "令牌文件不在项目目录内");
+  // 令牌文件应落在隔离的 HOME 下，且以 DPAPI 密文落盘
+  const credDir = path.join(fakeHome, ".workbuddy", "credentials", "fpk-release");
+  const tokenPath = path.join(credDir, "tokens.enc");
+  assert(fs.existsSync(tokenPath), "加密令牌文件写入用户级目录");
+  assert(!fs.existsSync(path.join(credDir, "tokens.json")), "明文令牌文件已删除");
+  assert(!fs.readFileSync(tokenPath, "utf8").includes("TESTTOKEN_ABC123"), "磁盘密文不含令牌明文");
+  assert(!fs.existsSync(path.join(tmp, "tokens.enc")), "令牌文件不在项目目录内");
 
   // 环境变量优先于文件
   const r3 = run(tmp, ["--show-tokens"], { ...env, GITEE_TOKEN: "FROM_ENV" });

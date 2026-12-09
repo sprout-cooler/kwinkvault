@@ -1,30 +1,37 @@
 /**
  * release-tokens.mjs —— 发行版发布令牌的存储与读取
  *
- * 为什么放用户目录而不是项目里：
- *   令牌是**账号级**的（同一个 Gitee 账号管 6 个项目），不是项目级的。
- *   放项目里会有两个坏处：① 每个项目都要配一遍；② 一旦误提交就泄露。
- *   放 ~/.workbuddy/credentials/ 下（与既有凭据同目录），项目内不可能收进 git。
+ * 存储形态：Windows DPAPI（CurrentUser）加密后的 base64，落在用户目录：
+ *   ~/.workbuddy/credentials/fpk-release/tokens.enc
+ * 旧版明文 tokens.json 只在迁移时读取，成功写入加密文件后立即删除。
  *
- * 读取优先级（后者覆盖前者）：
- *   1. 环境变量 GITHUB_TOKEN / GITEE_TOKEN / GITCODE_TOKEN —— CI 用这个
- *   2. 本模块的令牌文件 —— 本地一键发布用这个
+ * 为什么加密：
+ *   · 令牌等同于账号密码；明文落盘后，任何能读文件的进程都能拿走。
+ *   · DPAPI 把解密权限绑定到当前 Windows 用户，密钥由 Windows 管理，
+ *     不需要自己保存口令，也不需要额外密钥文件。
+ *   · 加密只保护「本机静态文件」；已经出现在聊天/日志里的明文无法被加密撤销，
+ *     那种情况仍应在平台吊销轮换。
  *
- * 令牌文件格式（JSON）：
- *   { "gitee": "<token>", "gitcode": "<token>", "github": "<token>" }
+ * 读取优先级：
+ *   1. 环境变量 GITHUB_TOKEN / GH_TOKEN、GITEE_TOKEN、GITCODE_TOKEN
+ *   2. 加密令牌文件 tokens.enc
+ *   3. 旧版明文 tokens.json（仅迁移用）
  *
  * 安全约定：
- *   · 文件权限设为 0600（仅本人可读，Windows 上由 ACL 继承）
- *   · 读取与写入都不打印令牌内容，只显示「已配置 / 未配置 / 长度」
- *   · 令牌文件路径在项目外，不受任何项目的 .gitignore 影响
+ *   · 加密/解密由 powershell.exe 调用 System.Security.Cryptography.ProtectedData 完成，
+ *     令牌只经 stdin 传递，不进命令行参数、不打印到日志。
+ *   · 文件权限 0600（Windows 上由 ACL 继承）。
+ *   · tokenStatus() 只显示「已配置 / 未配置 / 长度」，不显示令牌内容。
  */
 
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { execFileSync } from "node:child_process";
 
 const CRED_DIR = path.join(os.homedir(), ".workbuddy", "credentials", "fpk-release");
-const TOKEN_FILE = path.join(CRED_DIR, "tokens.json");
+const TOKEN_FILE = path.join(CRED_DIR, "tokens.enc");
+const LEGACY_TOKEN_FILE = path.join(CRED_DIR, "tokens.json");
 
 /** 各平台的环境变量名（与 publish-release.mjs 保持一致） */
 export const TOKEN_ENV = {
@@ -39,23 +46,74 @@ export const PLATFORM_LABEL = {
   gitcode: "GitCode",
 };
 
-/** 读取令牌文件（不存在返回 {}） */
+const PS_PROTECT = [
+  "$ErrorActionPreference='Stop'",
+  "Add-Type -AssemblyName System.Security",
+  "$data=[Console]::In.ReadToEnd()",
+  "$bytes=[Text.Encoding]::UTF8.GetBytes($data)",
+  "$enc=[Security.Cryptography.ProtectedData]::Protect($bytes,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)",
+  "[Convert]::ToBase64String($enc)",
+].join("; ");
+
+const PS_UNPROTECT = [
+  "$ErrorActionPreference='Stop'",
+  "Add-Type -AssemblyName System.Security",
+  "$b64=[Console]::In.ReadToEnd().Trim()",
+  "$bytes=[Convert]::FromBase64String($b64)",
+  "$plain=[Security.Cryptography.ProtectedData]::Unprotect($bytes,$null,[Security.Cryptography.DataProtectionScope]::CurrentUser)",
+  "[Text.Encoding]::UTF8.GetString($plain)",
+].join("; ");
+
+function powershell(script, input) {
+  if (process.platform !== "win32") {
+    throw new Error("令牌加密仅支持 Windows DPAPI（当前平台：" + process.platform + "）");
+  }
+  return execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", script], {
+    input,
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024,
+    windowsHide: true,
+  });
+}
+
+function dpapiProtect(plain) {
+  return powershell(PS_PROTECT, plain).replace(/^\uFEFF/, "").trim();
+}
+
+function dpapiUnprotect(b64) {
+  return powershell(PS_UNPROTECT, b64).replace(/^\uFEFF/, "");
+}
+
+/** 读取令牌文件；不存在返回 {}；解密失败则明确报错，不静默降级 */
 function readTokenFile() {
   try {
-    if (!fs.existsSync(TOKEN_FILE)) return {};
-    const raw = fs.readFileSync(TOKEN_FILE, "utf8");
-    const obj = JSON.parse(raw);
-    return obj && typeof obj === "object" ? obj : {};
-  } catch (e) {
+    if (fs.existsSync(TOKEN_FILE)) {
+      const b64 = fs.readFileSync(TOKEN_FILE, "utf8").trim();
+      if (!b64) return {};
+      const obj = JSON.parse(dpapiUnprotect(b64));
+      return obj && typeof obj === "object" ? obj : {};
+    }
+    if (fs.existsSync(LEGACY_TOKEN_FILE)) {
+      const obj = JSON.parse(fs.readFileSync(LEGACY_TOKEN_FILE, "utf8"));
+      return obj && typeof obj === "object" ? obj : {};
+    }
     return {};
+  } catch (e) {
+    throw new Error("读取令牌文件失败（加密文件损坏或当前账户无权解密）：" + e.message);
   }
 }
 
-/**
- * 取某平台的令牌。
- * @returns {{ value: string|null, source: string }}
- *   source 形如 "env:GITEE_TOKEN" / "file" / "none"
- */
+function writeTokenFile(obj) {
+  const plain = JSON.stringify(obj, null, 2) + "\n";
+  const b64 = dpapiProtect(plain);
+  fs.mkdirSync(CRED_DIR, { recursive: true });
+  fs.writeFileSync(TOKEN_FILE, b64 + "\n", { encoding: "utf8", mode: 0o600 });
+  try { fs.chmodSync(TOKEN_FILE, 0o600); } catch { /* 平台不支持则忽略 */ }
+  // 迁移完成：删掉旧明文文件（仅删这一个由本脚本生成的文件）
+  if (fs.existsSync(LEGACY_TOKEN_FILE)) fs.unlinkSync(LEGACY_TOKEN_FILE);
+}
+
+/** 取某平台的令牌 */
 export function getToken(platform) {
   const envNames = TOKEN_ENV[platform] || [];
   for (const name of envNames) {
@@ -84,11 +142,7 @@ export function tokenStatus() {
   return out;
 }
 
-/**
- * 写入令牌到令牌文件。
- * @param {string} platform  gitee / gitcode / github
- * @param {string} token
- */
+/** 写入令牌（落盘即加密） */
 export function setToken(platform, token) {
   if (!TOKEN_ENV[platform]) {
     throw new Error(`未知平台：${platform}（可选：${Object.keys(TOKEN_ENV).join(" / ")}）`);
@@ -96,17 +150,10 @@ export function setToken(platform, token) {
   const t = String(token || "").trim();
   if (!t) throw new Error("令牌为空");
 
-  fs.mkdirSync(CRED_DIR, { recursive: true });
   const file = readTokenFile();
   file[platform] = t;
   file[`${platform}_updated_at`] = new Date().toISOString();
-
-  fs.writeFileSync(TOKEN_FILE, JSON.stringify(file, null, 2) + "\n", {
-    encoding: "utf8",
-    mode: 0o600,
-  });
-  // 显式 chmod（Windows 上是 no-op，POSIX 上确保 0600）
-  try { fs.chmodSync(TOKEN_FILE, 0o600); } catch { /* 平台不支持则忽略 */ }
+  writeTokenFile(file);
 
   return { path: TOKEN_FILE, platform, length: t.length };
 }
@@ -117,11 +164,9 @@ export function removeToken(platform) {
   if (!(platform in file)) return { removed: false };
   delete file[platform];
   delete file[`${platform}_updated_at`];
-  fs.writeFileSync(TOKEN_FILE, JSON.stringify(file, null, 2) + "\n", {
-    encoding: "utf8",
-    mode: 0o600,
-  });
+  writeTokenFile(file);
   return { removed: true };
 }
 
 export const TOKEN_FILE_PATH = TOKEN_FILE;
+export const LEGACY_TOKEN_FILE_PATH = LEGACY_TOKEN_FILE;

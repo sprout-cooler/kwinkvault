@@ -20,7 +20,7 @@
  *   node scripts/release.mjs --yes           # 跳过交互确认
  *
  * 令牌：优先读环境变量，其次读用户级令牌文件
- *   ~/.workbuddy/credentials/fpk-release/tokens.json
+ *   ~/.workbuddy/credentials/fpk-release/tokens.enc（Windows DPAPI 加密）
  *   （用 `node scripts/release.mjs --set-token gitee <令牌>` 写入，详见 --help）
  *
  * 幂等：重跑安全 —— 已有 tag 不重复打、已有发行版复用、同名附件跳过。

@@ -252,7 +252,7 @@
 
 | 项 | 值 |
 |---|---|
-| 位置 | `~/.workbuddy/credentials/fpk-release/tokens.json` |
+| 位置 | `~/.workbuddy/credentials/fpk-release/tokens.enc（Windows DPAPI 加密）` |
 | 理由 | 令牌是**账号级**的（一个账号管多个项目），不是项目级 |
 | 安全 | 项目内不可能被 git 收进去；不写进仓库 / 文档 / 提交记录 / 日志 |
 | 读取优先级 | 环境变量 > 令牌文件（本地发版用令牌文件；环境变量可临时覆盖） |

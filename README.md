@@ -86,7 +86,7 @@ node scripts/release.mjs --yes         # 真发布
 令牌存在**用户级目录**（不在项目里，不可能被 git 收进去）：
 
 ```
-~/.workbuddy/credentials/fpk-release/tokens.json
+~/.workbuddy/credentials/fpk-release/tokens.enc（Windows DPAPI 加密）
 ```
 
 ```bash
