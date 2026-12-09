@@ -8,11 +8,17 @@
  *   node build.js --no-archive     # 出 zip 但不归档到 releases/
  *
  * 产物：
- *   dist/chrome/     Chrome（MV3 service worker）
+ *   dist/chrome/     Chrome（MV3 service worker）—— 解包目录形态，本地加载调试用
  *   dist/edge/       Edge（基于 Chromium，MV3 与 Chrome 同构 + Edge 商店差异字段）
  *   dist/firefox/    Firefox（MV3 background.scripts + gecko id）
- *   dist/kwinkvault-<target>-<version>.zip   可直接上传商店的包
- *   releases/kwinkvault-<target>-<version>_<YYYYMMDD>.zip   版本化归档（只新增不覆盖）
+ *   releases/kwinkvault-<target>-<version>_<YYYYMMDD>.zip   可直接上传商店的包
+ *                                              （最终打包产物，唯一落点，只新增不覆盖）
+ *
+ * ⚠️ 最终打包产物唯一落点（铁律 0-E）：
+ *    插件 zip 是「能直接发给用户 / 上传商店」的成品包 —— 必须落在 releases/，
+ *    并进 Git 留档。dist/ 下只留解包目录形态（本地「加载已解压」调试用）。
+ *    （旧版把 zip 同时留在 dist/ 与 releases/，形成双份真相源；且 dist/ 被
+ *      .gitignore 的 *.zip 排除，只留在那儿等于从未留档。）
  *
  * 结构约定：
  *   src/manifest.base.json   公共字段
@@ -222,35 +228,10 @@ function payloadHash(dir) {
   return h.digest("hex");
 }
 
-/**
- * 版本化归档：把 dist/ 里的 zip 复制到 releases/，命名带版本+日期。
- * 只新增不覆盖（极端同日同版本且载荷不同的碰撞追加 _n）；用复制而非移动 ——
- * dist/ 下的 zip 还要供本地直接取用，删掉会让 README 里的路径失效。
- */
-function archiveToReleases(zipFile, outDir) {
-  fs.mkdirSync(RELEASES, { recursive: true });
-  const base = path.basename(zipFile, ".zip");
-  const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
-  const hash = payloadHash(outDir);
-
-  const prefix = `${base}_${date}`;
-  const existing = fs.readdirSync(RELEASES).filter((f) => f.startsWith(prefix) && f.endsWith(".zip"));
-  for (const f of existing) {
-    const p = path.join(RELEASES, f);
-    // 既有归档的载荷哈希取自它自己的内容：解出条目名与字节再算，
-    // 与本次构建的 payloadHash 用同一套口径，可直接比较。
-    if (zipPayloadHash(p) === hash) return { path: p, created: false }; // 内容一致，复用既有归档
-  }
-
-  let dst = path.join(RELEASES, `${prefix}.zip`);
-  let n = 1;
-  while (fs.existsSync(dst)) {
-    dst = path.join(RELEASES, `${prefix}_${n++}.zip`);
-  }
-
-  fs.copyFileSync(zipFile, dst);
-  return { path: dst, created: true };
-}
+// 注：原先的 archiveToReleases() 已删除 —— 它是「先在 dist/ 产 zip、再复制到
+// releases/」的旧模型，会在两处留下同名包（双份真相源），且 dist/ 被
+// .gitignore 的 *.zip 排除，导致 dist/ 那份从未进 Git。
+// 现在 pack() 直接把 zip 产到 releases/，并在同目录做载荷哈希判重。
 
 /** 读取 zip 条目并按同一口径算载荷哈希（需解压出字节） */
 function zipPayloadHash(zipFile) {
@@ -289,31 +270,64 @@ function zipPayloadHash(zipFile) {
 function pack(target, manifest, archive) {
   const outDir = path.join(DIST, target);
   const base = `kwinkvault-${ZIP_NAME[target]}`;
-  const outFile = path.join(DIST, `${base}-${manifest.version}.zip`);
 
-  // 清掉同目标的旧版本 zip：改了 version 后目录里会同时留着 1.0.0 与 1.0.1，
-  // 上传商店时极易拿错包（而且旧包里的代码是旧的）
-  for (const f of fs.readdirSync(DIST)) {
-    if (f.startsWith(base + "-") && f.endsWith(".zip") && f !== path.basename(outFile)) {
-      fs.rmSync(path.join(DIST, f));
-      console.log(`  🧹 已清理旧产物 ${f}`);
+  // 落点纪律（铁律 0-E）：最终包只产在 releases/，dist/ 只留解包目录形态。
+  // zip 根必须是内容本身，不能多包一层目录名，否则商店直接拒收。
+  const date = new Date().toISOString().slice(0, 10).replace(/-/g, "");
+  fs.mkdirSync(RELEASES, { recursive: true });
+
+  // 先看今天是否已有「载荷内容完全一致」的归档 —— 有就复用，不重复产包。
+  // 载荷哈希只覆盖 zip 内真实内容（不含时间戳），同一份源码构建两次哈希相同。
+  const hash = payloadHash(outDir);
+  const prefix = `${base}-${manifest.version}_${date}`;
+  const existing = fs.readdirSync(RELEASES).filter((f) => f.startsWith(prefix) && f.endsWith(".zip"));
+  for (const f of existing) {
+    const p = path.join(RELEASES, f);
+    if (zipPayloadHash(p) === hash) {
+      console.log(`  📦 ${f}  （内容与既有归档一致，复用，不重复产包）`);
+      if (archive) {
+        archived.push(p);
+        console.log(`  📚 已归档到 ${path.relative(path.join(ROOT, ".."), p)}`);
+      }
+      cleanupDistZips();
+      return p;
     }
   }
 
-  if (fs.existsSync(outFile)) fs.rmSync(outFile);
+  let outFile = path.join(RELEASES, `${prefix}.zip`);
+  let n = 1;
+  while (fs.existsSync(outFile)) {
+    outFile = path.join(RELEASES, `${prefix}_${n++}.zip`);
+  }
+
   const files = walkFiles(outDir);
   writeZip(outFile, files);
   const names = verifyZip(outFile); // 回读校验，坏包不出门
   const kb = (fs.statSync(outFile).size / 1024).toFixed(1);
   console.log(`  📦 ${path.basename(outFile)}  ${names.length} 个文件 / ${kb} KB`);
 
+  cleanupDistZips();
+
   if (archive) {
-    const r = archiveToReleases(outFile, outDir);
-    archived.push(r.path);
-    if (r.created) newlyArchived.push(r.path);
-    console.log(`  📚 已归档到 ${path.relative(path.join(ROOT, ".."), r.path)}${r.created ? "" : "（内容一致，复用既有归档）"}`);
+    archived.push(outFile);
+    newlyArchived.push(outFile);
+    console.log(`  📚 已归档到 ${path.relative(path.join(ROOT, ".."), outFile)}`);
   }
   return outFile;
+}
+
+/**
+ * 清理 dist/ 下的历史 zip —— 最终包只准落 releases/（铁律 0-E）。
+ * dist/ 只保留解包目录形态（本地「加载已解压」调试用）。
+ */
+function cleanupDistZips() {
+  if (!fs.existsSync(DIST)) return;
+  for (const f of fs.readdirSync(DIST)) {
+    if (f.toLowerCase().endsWith(".zip")) {
+      fs.rmSync(path.join(DIST, f), { force: true });
+      console.log(`  🧹 已清理 dist/ 下的最终包（已归档到 releases/）: ${f}`);
+    }
+  }
 }
 
 /**
@@ -382,7 +396,7 @@ function main() {
     console.log(`\n📋 已写入 ${path.relative(path.join(ROOT, ".."), path.join(RELEASES, "build-log.json"))}`);
   }
 
-  console.log(`\n完成。产物在 ${path.relative(process.cwd(), DIST)}/`);
+  console.log(`\n完成。解包目录在 ${path.relative(process.cwd(), DIST)}/，最终分发包在 releases/（须提交 Git 留档）`);
   console.log("\n本地加载（开发调试）：");
   console.log("  Chrome : chrome://extensions → 开发者模式 → 加载已解压的扩展程序 → dist/chrome");
   console.log("  Edge   : edge://extensions  → 开发人员模式 → 加载解压缩的扩展   → dist/edge");

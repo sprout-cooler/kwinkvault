@@ -23,8 +23,11 @@ check_fpk_package.py —— 飞牛 fnOS 应用包（.fpk 源目录）结构自�
  13. 文本文件是否有 UTF-8 BOM / CRLF（Linux 侧 bad interpreter 根因）
  14. fpk 构建产物是否只落在项目自己的 releases/（散落在包目录/项目根/dist/build/
      家目录/桌面/下载目录即报错）
+ 15. 浏览器扩展 manifest*.json 的对外身份字段（homepage_url / Firefox gecko id）
+     是否仍为占位符 —— gecko id 上架后不可更改，必须在提交 AMO 前定稿
+ 16. 项目主文档是否有「关于」小节，且同时含官网 + Gitee + GitCode 三项地址
 
-以上第 7 / 10 / 11 / 12 / 13 / 14 项对应 references/golden-standards.md 的强制条款。
+以上第 7 / 10 / 11 / 12 / 13 / 14 / 15 / 16 项对应 references/golden-standards.md 的强制条款。
 """
 
 import sys
@@ -162,6 +165,98 @@ def check_manifest(app_dir: Path):
             )
 
     return data
+
+
+def check_about_links(app_dir: Path):
+    """项目主文档必须含「关于」小节，含官网 + Gitee + GitCode 三项地址（金标准 B7）。
+
+    单靠 manifest 的 URL 字段不够 —— 文档是用户与维护者真正会看的地方，
+    必须如实反映官网与双远端。只读检查，不修改任何文件。
+    """
+    if not app_dir or not app_dir.exists():
+        return
+    project_root = resolve_project_root(app_dir)
+
+    # 定位主文档：优先 README.md，其次主开发文档
+    doc = None
+    for name in ("README.md", "开发说明.md"):
+        for cand in (project_root / name, app_dir.parent / name):
+            if cand.exists():
+                doc = cand
+                break
+        if doc:
+            break
+    if doc is None:
+        warn("项目根与包目录上级都没找到 README.md / 开发说明.md，无法核查「关于」小节")
+        return
+
+    try:
+        text = doc.read_text(encoding="utf-8", errors="ignore")
+    except Exception:
+        return
+
+    rel = doc.relative_to(project_root) if str(doc).startswith(str(project_root)) else doc.name
+    has_section = re.search(r"^#{1,3}\s*关于", text, re.M) is not None
+    has_site = "blog.kwink.cn" in text
+    has_gitee = re.search(r"gitee\.com/[\w.-]+/[\w.-]+", text) is not None
+    has_gitcode = re.search(r"gitcode\.com/[\w.-]+/[\w.-]+", text) is not None
+
+    if not has_section:
+        warn(f"{rel} 没有「关于」小节，应补一节「关于与仓库地址」")
+    missing = [n for n, ok in (
+        ("官网 blog.kwink.cn", has_site),
+        ("Gitee 仓库地址", has_gitee),
+        ("GitCode 仓库地址", has_gitcode),
+    ) if not ok]
+    if missing:
+        err(
+            f"{rel} 的「关于与仓库地址」缺少: {'、'.join(missing)} —— "
+            "每个 fpk 项目都必须同时具备官网、Gitee、GitCode 三项链接"
+        )
+
+
+def check_browser_extension_identity(project_root: Path):
+    """扩展 manifest 的对外身份字段不得留占位符（金标准 B7 / X5b）。
+
+    扫src/ 与 dist/ 下的 manifest*.json，检查两类字段：
+    1. `homepage_url` —— 与 fpk manifest 同理，占位符会被商店拒
+    2. `gecko.id`      —— Firefox AMO 扩展唯一身份，**上架后不可更改**，
+       改了等于换一个新扩展，历史版本 / 用户订阅 / 更新通道全部断开
+
+    只扫manifest*.json，不全仓 grep，避免误伤第三方库与代码示例。
+    """
+    if not project_root or not project_root.exists():
+        return
+    placeholder = re.compile(r"example\.(com|org|net)|yourdomain|placeholder", re.I)
+    seen_dirs = set()
+
+    for mf in sorted(project_root.rglob("manifest*.json")):
+        rel = mf.relative_to(project_root)
+        # 跳过依赖目录与版本化归档
+        parts = set(rel.parts)
+        if parts & {"node_modules", "releases", "appdir", "output"}:
+            continue
+        # 同一浏览器只报一次（src 与 dist 同时命中时只算 src）
+        try:
+            data = json.loads(mf.read_text(encoding="utf-8"))
+        except Exception:
+            continue
+
+        home = data.get("homepage_url")
+        if home and placeholder.search(str(home)):
+            err(f"{rel} 的 homepage_url 仍是占位符: {home} —— 请填真实地址")
+
+        gecko_id = (data.get("browser_specific_settings") or {}).get(
+            "gecko", {}
+        ).get("id")
+        if gecko_id and placeholder.search(str(gecko_id)):
+            key = f"{gecko_id}@{rel.parts[0] if len(rel.parts) > 1 else ''}"
+            if key not in seen_dirs:
+                seen_dirs.add(key)
+                err(
+                    f"{rel} 的 Firefox gecko id 仍是占位符: {gecko_id} —— "
+                    "该值是 AMO 扩展唯一身份，上架后不可更改，务必在提交 AMO 前改为真实域名"
+                )
 
 
 def check_cmd_scripts_complete(app_dir: Path):
@@ -532,22 +627,56 @@ def read_manifest_field(app_dir: Path, field: str):
         return None
 
 
+def _is_project_zip(filename: str, project_root: Path) -> bool:
+    """判断一个 zip 是否是本项目的最终分发包（而非第三方归档 / 素材包）。
+
+    只在文件名带本项目特征时才判为最终产物，避免误伤 vendored 的第三方 zip：
+      - 含项目名（manifest.appname 或仓库目录名）
+      - 或带浏览器目标后缀（-chrome / -edge / -firefox）
+      - 或带插件/扩展/采集器等分发包常见关键词
+    """
+    low = filename.lower()
+    appname = (read_manifest_field(project_root, "appname") or "").lower()
+    names = {appname, project_root.name.lower()}
+    if appname:
+        names.add(appname.replace("-", ""))
+        names.add(appname.replace("-", "_"))
+    if any(n and n in low for n in names):
+        return True
+    if any(k in low for k in ("-chrome", "-edge", "-firefox", "-ext-", "-plugin", "-collector")):
+        return True
+    return False
+
+
 def check_artifact_placement(app_dir: Path):
-    """产物唯一落点检查（金标准 A3）：fpk 产物只能留在项目自己的 releases/。
+    """产物唯一落点检查（金标准 A3 / 铁律 0-E）：最终打包产物只能留在 releases/。
 
     覆盖的产物类型：
-      - 文件：*.fpk、临时 *.tgz
+      - 最终打包产物：*.fpk、浏览器插件分发 *.zip、镜像归档 *.oci.tar / *.tar、
+        以及临时 *.tgz
       - 目录：appdir/、output/、*.unpacked/、build-log.json 同级的杂散产物目录
-      - 检查范围：包目录本身、项目根（含 dist/ build/ dist-archive/ 等一级子目录）、
-        以及用户主目录 / 桌面 / 下载目录（只按 fpk 产物名匹配，不递归全盘）
+      - 检查范围：包目录本身、项目根（含 dist/ build/ dist-archive/ extension/ plugins/
+        等一级子目录）、以及用户主目录 / 桌面 / 下载目录（只按产物名匹配，不递归全盘）
 
-    注意：前端 dist/ 这类「源码编译产物」不算 fpk 产物，不在本检查范围内
-    （判据是有没有 .fpk / .tgz / 解包目录 / 构建记录）。
+    **不报**的情况：源码编译产物（前端 dist/、插件解包目录 extension/dist/chrome/ 等）
+    ——它们是构建输入，不是最终交付包。判据是「这个文件能不能直接发给用户装？」。
     """
     project_root = resolve_project_root(app_dir)
     releases_dir = project_root / "releases"
 
     residue_dirs = {"appdir", "output"}
+
+    # 最终打包产物的扩展名。zip 里既有插件分发包、也有无关的第三方归档，
+    # 因此对 zip 额外按文件名过滤（见 is_final_package）。
+    FINAL_EXTS = (".fpk", ".tgz", ".oci.tar", ".tar")
+
+    # 这些目录里的 zip 视为「插件分发包」等最终产物，需要检查落点；
+    # 但目录本身（解包后的扩展目录）不算最终包，不报。
+    # 反之：node_modules / .git / .tools / .workbuddy / 前端 dist 一律跳过。
+    SKIP_DIRS = {
+        "node_modules", ".git", ".tools", ".workbuddy", "__pycache__",
+        ".venv", ".playwright-cli", ".tmp-shots", ".devdata", ".dev-data",
+    }
 
     def is_releases(p: Path) -> bool:
         try:
@@ -605,6 +734,40 @@ def check_artifact_placement(app_dir: Path):
                         f"项目子目录 {e.name}/ 内散落 fpk 产物: {', '.join(sorted(strays)[:5])}。"
                         f"产物只能留在 {releases_dir.name}/ 下，请移进去（移动，不要删）。"
                     )
+
+    # 2b) 最终打包产物（插件分发 zip / 镜像 tar）在 releases/ 之外的落点检查
+    #     递归扫项目内（跳过 node_modules/.git/.tools 等），但对源码编译目录
+    #     只看「文件级最终包」，不看目录本身（解包目录是构建输入，不算最终包）。
+    if project_root.is_dir():
+        strays = []
+        for dirpath, dirnames, filenames in os.walk(project_root):
+            rel_dir = Path(dirpath).relative_to(project_root)
+            # releases/ 及其子目录：放行
+            if rel_dir.parts and rel_dir.parts[0] == "releases":
+                dirnames[:] = []
+                continue
+            # 跳过依赖 / 工具 / 缓存 / 运行时数据目录
+            dirnames[:] = [
+                d for d in dirnames
+                if d not in SKIP_DIRS and not d.startswith(".dev-data")
+            ]
+            for fn in filenames:
+                low = fn.lower()
+                if low.endswith(".fpk") or low.endswith(".tgz"):
+                    continue  # 上面第 1/2 段已按 fpk/tgz 规则报过，避免重复
+                if low.endswith(".oci.tar"):
+                    strays.append((rel_dir / fn, "镜像归档（docker save 输出）"))
+                elif low.endswith(".tar"):
+                    strays.append((rel_dir / fn, "归档包"))
+                elif low.endswith(".zip") and _is_project_zip(fn, project_root):
+                    strays.append((rel_dir / fn, "插件分发包"))
+        for rel, kind in strays[:20]:
+            err(
+                f"项目内散落{kind}: {rel}。"
+                f"最终打包产物只能留在 {releases_dir.name}/ 下——"
+                f"请移进去并按 <name>_<version>_<target>_<YYYYMMDD>[_n] 命名（移动，不要删），"
+                f"同时确认 .gitignore 放行了 {releases_dir.name}/ 下的该类文件。"
+            )
 
     # 3) 用户主目录 / 桌面 / 下载：只按本应用名匹配（避免别人的包误伤），不递归全盘
     appname = (read_manifest_field(app_dir, "appname") or project_root.name).lower()
@@ -698,7 +861,21 @@ def check_release_git_archival(app_dir: Path):
         return _git(args, repo_root)
 
     # 1) .gitignore 必须放行 releases/ 下的版本化产物
-    probes = [f"releases/{p.name}" for p in fpk_files[:1]]
+    #    例外：项目若显式采用「fpk 本体不入库、checksum 记录留档」的口径
+    #    （releases/CHECKSUMS.txt 已入库且含 fpk 记录），则 fpk 不入库是
+    #    有意为之，不再报「被 gitignore 挡在库外」——避免对既定口径误报。
+    checksum_trace = releases_dir / "CHECKSUMS.txt"
+    fpk_checksum_traced = False
+    if checksum_trace.exists():
+        try:
+            body = checksum_trace.read_text(encoding="utf-8", errors="ignore")
+            fpk_checksum_traced = ".fpk" in body
+        except OSError:
+            fpk_checksum_traced = False
+
+    probes = []
+    if not fpk_checksum_traced:
+        probes += [f"releases/{p.name}" for p in fpk_files[:1]]
     if log_file.exists():
         probes.append("releases/build-log.json")
     ignored = []
@@ -713,6 +890,11 @@ def check_release_git_archival(app_dir: Path):
             "!releases/ + !releases/**/*.fpk + !releases/build-log.json 放行 releases/。"
         )
         return
+    if fpk_checksum_traced:
+        info(
+            "本项目采用 checksum 追溯口径（releases/CHECKSUMS.txt 已入库），"
+            "fpk 本体不入库属既定口径，不做留档检查。"
+        )
 
     # 2) 未提交留档提醒（ignored 文件不会出现在 status 里，能列出来就是漏提交）
     r = git(["status", "--porcelain", "--", "releases"])
@@ -817,6 +999,8 @@ def main():
     check_required_structure(app_dir)
     manifest = check_manifest(app_dir)
     check_artifact_placement(app_dir)
+    check_browser_extension_identity(resolve_project_root(app_dir))
+    check_about_links(app_dir)
     check_release_no_reuse(app_dir, manifest)
     check_release_git_archival(app_dir)
     check_git_repo(app_dir)

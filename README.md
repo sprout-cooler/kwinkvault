@@ -350,7 +350,7 @@ server {
 
 ### 5.1 安装
 
-`extension/dist/` 下有现成的三端 zip（版本 `1.3.4`），也可自行 `cd extension && node build.js` 构建。
+三端 zip 的唯一落点是 `releases/`（版本 `1.3.4` 归档：`kwinkvault-{chrome,edge,firefox}-1.3.4_20261209.zip`）；也可自行 `cd extension && node build.js` 构建 —— 产物同样直接归档到 `releases/`，`extension/dist/` 下只留解包目录形态（本地「加载已解压」调试用）。
 
 | 浏览器     | 本地加载                                                            | 商店包（`releases/` 归档）                     |
 | ------- | --------------------------------------------------------------- | --------------------------------------- |

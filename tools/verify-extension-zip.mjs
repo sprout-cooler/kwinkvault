@@ -3,11 +3,14 @@
  * 用法：node tools/verify-extension-zip.mjs [distDir]
  *
  * 校验项：
- *   1. 三个 zip 存在、可解压、manifest.json 在根目录
+ *   1. releases/ 下三个目标当天的 zip 存在、可解压、manifest.json 在根目录
  *   2. manifest.json 版本一致，且与 extension/src/manifest.base.json 的 version 相同
  *   3. 关键文件存在：background.js / popup/popup.js / popup/popup.css / lib/nas-client.js 等
  *   4. zip 内 popup.js / background.js / popup.css 含本版本新功能标记（extras / 模板 / 分类 / 布局修复）
  *   5. zip 内文件清单与 extension/dist/<target>/ 目录内容一致（同名同尺寸）
+ *
+ * ⚠️ 落点纪律（铁律 0-E）：插件 zip 是最终打包产物，唯一落点是 releases/；
+ *    extension/dist/ 下只留解包目录形态。这里从 releases/ 读 zip 校验。
  */
 import fs from "node:fs";
 import path from "node:path";
@@ -79,8 +82,19 @@ const REQUIRED = [
 
 for (const t of TARGETS) {
   console.log(`== ${t} ==`);
-  const zipPath = path.join(DIST, `kwinkvault-${t}-${baseVersion}.zip`);
-  if (!fs.existsSync(zipPath)) { bad(`缺少 ${path.basename(zipPath)}`); console.log(); continue; }
+  // 最终包在 releases/ 下（当日归档优先；同版本的历史归档也接受）
+  const archPrefix = `kwinkvault-${t}-${baseVersion}_`;
+  const archAll = fs.existsSync(RELEASES)
+    ? fs.readdirSync(RELEASES).filter((f) => f.startsWith(archPrefix) && f.endsWith(".zip")).sort()
+    : [];
+  if (!archAll.length) {
+    bad(`releases/ 下缺少 kwinkvault-${t}-${baseVersion}_<日期>.zip 归档`);
+    console.log();
+    continue;
+  }
+  // 取最新的一个作为主校验对象；其余归档在下面逐个做载荷比对
+  const zipPath = path.join(RELEASES, archAll[archAll.length - 1]);
+  const extraArch = archAll.slice(0, -1);
 
   let entries;
   try {
@@ -148,12 +162,8 @@ for (const t of TARGETS) {
 
   // 归档包（releases/）：载荷内容必须与 dist 目录一致
   // 注意：zip 内嵌构建时间戳，字节级 md5 每次构建都不同，只有载荷内容可比。
-  const archFiles = fs.existsSync(RELEASES)
-    ? fs.readdirSync(RELEASES).filter((f) => f.startsWith(`kwinkvault-${t}-${baseVersion}_`) && f.endsWith(".zip")).sort()
-    : [];
-  if (!archFiles.length) {
-    bad(`releases/ 下缺少 kwinkvault-${t}-${baseVersion}_<日期>.zip 归档`);
-  } else {
+  const archFiles = [path.basename(zipPath), ...extraArch.map((f) => f)];
+  {
     ok(`releases/ 归档 ${archFiles.length} 个：${archFiles.join(", ")}`);
     for (const af of archFiles) {
       let aEntries;

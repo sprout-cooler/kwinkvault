@@ -558,8 +558,16 @@ if (onlyCheck) {
   } else {
     ok(`找到 fnpack（${found.from}）：${found.cmd}`);
     // 清掉本次要重新生成的临时产物（不是历史包——历史包都在 releases/，这里不碰）
+    // app.tgz 是 fnpack 打包时的内层 tar（未版本化的中间物），同样要清 ——
+    // 它不是最终包，留在项目根只会让人误判「根目录那个才是最新」（铁律 0-E）
     const prev = path.join(ROOT, `${APPNAME}.fpk`);
     if (fs.existsSync(prev)) fs.rmSync(prev);
+    for (const tmp of [path.join(ROOT, "app.tgz"), path.join(PKG_DIR, "app.tgz")]) {
+      if (fs.existsSync(tmp)) {
+        fs.rmSync(tmp);
+        console.log(`🧹 已清理中间产物: ${path.relative(ROOT, tmp)}`);
+      }
+    }
     for (const d of ["appdir", "output"]) {
       const p = path.join(PKG_DIR, d);
       if (fs.existsSync(p)) fs.rmSync(p, { recursive: true, force: true });
