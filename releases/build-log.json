@@ -138,5 +138,14 @@
     ],
     "commit": "8c95549",
     "note": "extension build"
+  },
+  {
+    "ts": "2026-12-09T02:17:37.347Z",
+    "appname": "kwinkvault",
+    "version": "1.2.8",
+    "platform": "all",
+    "fpk": "kwinkvault_1.2.8_all_20261209.fpk",
+    "commit": "4c71223",
+    "note": "--bump"
   }
 ]

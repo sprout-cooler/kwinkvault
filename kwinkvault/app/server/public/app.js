@@ -1114,6 +1114,12 @@ function openModal(html) {
 }
 function closeModal() {
   const root = $("#modal-root");
+  // 编辑器内展开的新建表单：Escape 优先收起它，别把整个编辑器连同已填内容一起关掉
+  const inline = root.querySelector("#e-tpl-new:not([hidden]), #e-cat-new:not([hidden])");
+  if (inline) {
+    inline.hidden = true;
+    return;
+  }
   // 仅当待关闭的是编辑器本身（#e-title 还在）且有未保存改动时拦截；
   // 生成器子弹层里没有 #e-title，关闭它不会误触发确认
   if (editorDirty && root.querySelector("#e-title") && !confirm("有未保存的修改，确定放弃并关闭？")) return;
@@ -1122,6 +1128,24 @@ function closeModal() {
   root.innerHTML = "";
 }
 document.addEventListener("keydown", (e) => e.key === "Escape" && closeModal());
+
+/**
+ * 把模板的字段名并入条目的自定义字段：只补齐缺失项，同名字段不覆盖已填值。
+ * 返回新增字段数。编辑器内「套用字段」与「新建模板后套用」共用这一份逻辑。
+ */
+function applyTemplateToCustom(tpl, custom) {
+  const list = custom || [];
+  const existing = new Set(list.map((c) => String(c.name || "").trim()).filter(Boolean));
+  let added = 0;
+  for (const name of tpl.fields || []) {
+    const n = String(name || "").trim();
+    if (!n || existing.has(n)) continue;
+    list.push({ name: n, value: "" });
+    existing.add(n);
+    added++;
+  }
+  return added;
+}
 
 function openEditor(id, payload, isNew) {
   const p = payload || { title: "", username: "", password: "", url: "", urls: [], notes: "", totp: "", custom: [], category: "" };
@@ -1134,12 +1158,35 @@ function openEditor(id, payload, isNew) {
           .join("")}</select>
       </label>
       <button class="btn sm" id="e-apply-tpl" type="button">套用字段</button>
+      <button class="btn sm" id="e-new-tpl" type="button">＋ 新建模板</button>
+    </div>
+    <div id="e-tpl-new" hidden style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px">
+      <div class="row" style="gap:8px;align-items:flex-end;margin:0 0 6px">
+        <label style="flex:1;min-width:160px;margin:0">模板名称<input id="e-tpl-name" placeholder="如：手机号 + 备用邮箱" /></label>
+        <button class="btn sm" id="e-tpl-save" type="button">创建并套用</button>
+        <button class="btn sm" id="e-tpl-cancel" type="button">取消</button>
+      </div>
+      <div class="hint" style="margin:0 0 4px">字段名（已按当前条目的自定义字段预填，可增删改）</div>
+      <div id="e-tpl-fields"></div>
+      <button class="btn sm" id="e-tpl-addf" type="button">＋ 添加字段</button>
+      <div class="err" id="e-tpl-err"></div>
     </div>
     <label>分类
-      <select id="e-category"><option value="">未分类</option>${S.extras.categories
-        .map((c) => `<option value="${escapeHtml(c)}" ${p.category === c ? "selected" : ""}>${escapeHtml(c)}</option>`)
-        .join("")}</select>
+      <div class="row" style="gap:8px;align-items:flex-end;margin:4px 0 0">
+        <select id="e-category" style="flex:1"><option value="">未分类</option>${S.extras.categories
+          .map((c) => `<option value="${escapeHtml(c)}" ${p.category === c ? "selected" : ""}>${escapeHtml(c)}</option>`)
+          .join("")}</select>
+        <button class="btn sm" id="e-new-cat" type="button">＋ 新建分类</button>
+      </div>
     </label>
+    <div id="e-cat-new" hidden style="border:1px solid var(--line);border-radius:10px;padding:10px 12px;margin:0 0 10px">
+      <div class="row" style="gap:8px;align-items:flex-end;margin:0">
+        <label style="flex:1;min-width:160px;margin:0">新分类名称<input id="e-cat-name" placeholder="如：工作 / 财务 / 设备" /></label>
+        <button class="btn sm" id="e-cat-save" type="button">创建并使用</button>
+        <button class="btn sm" id="e-cat-cancel" type="button">取消</button>
+      </div>
+      <div class="err" id="e-cat-err"></div>
+    </div>
     <label>标题<input id="e-title" value="${escapeHtml(p.title || "")}" /></label>
     <label>用户名 / 邮箱<input id="e-user" value="${escapeHtml(p.username || "")}" autocomplete="off" /></label>
     <label>密码
@@ -1204,17 +1251,121 @@ function openEditor(id, payload, isNew) {
     if (raw === "") return toast("请先选择一个模板", true);
     const tpl = S.extras.templates[Number(raw)];
     if (!tpl) return toast("请先选择一个模板", true);
-    const existing = new Set(custom.map((c) => String(c.name || "").trim()).filter(Boolean));
-    let added = 0;
-    for (const name of tpl.fields) {
-      if (existing.has(name)) continue;
-      custom.push({ name, value: "" });
-      existing.add(name);
-      added++;
-    }
+    const added = applyTemplateToCustom(tpl, custom);
     renderCustom();
     editorDirty = true;
     toast(added ? `已套用「${tpl.name}」，新增 ${added} 个字段` : "模板字段都已存在，未重复添加");
+  });
+
+  /* ── 编辑器内新建模板（1.2.7）：内联展开，不用弹窗，避免冲掉已填内容 ── */
+  const tplFields = custom.map((c) => String(c.name || "").trim()).filter(Boolean);
+  const renderTplFields = () => {
+    const box = m.querySelector("#e-tpl-fields");
+    box.innerHTML = tplFields
+      .map(
+        (f, i) => `<div class="row" style="margin:4px 0"><label style="flex:1;margin:0">字段名 ${i + 1}<input data-tf="${i}" value="${escapeHtml(f)}" /></label><button class="mini" data-tfx="${i}" type="button">移除</button></div>`,
+      )
+      .join("");
+    box.querySelectorAll("[data-tf]").forEach((el) =>
+      el.addEventListener("input", () => (tplFields[Number(el.dataset.tf)] = el.value)),
+    );
+    box.querySelectorAll("[data-tfx]").forEach((el) =>
+      el.addEventListener("click", () => {
+        tplFields.splice(Number(el.dataset.tfx), 1);
+        renderTplFields();
+      }),
+    );
+  };
+  const tplBox = m.querySelector("#e-tpl-new");
+  m.querySelector("#e-new-tpl").addEventListener("click", () => {
+    const hidden = tplBox.hidden;
+    tplBox.hidden = !hidden;
+    if (hidden) {
+      // 字段名按当前条目已填的自定义字段预填：手边就有现成结构，不必重敲
+      if (!tplFields.length) {
+        for (const c of custom) {
+          const n = String(c.name || "").trim();
+          if (n && !tplFields.includes(n)) tplFields.push(n);
+        }
+      }
+      renderTplFields();
+      m.querySelector("#e-tpl-name").focus();
+    }
+  });
+  m.querySelector("#e-tpl-cancel").addEventListener("click", () => {
+    tplBox.hidden = true;
+  });
+  m.querySelector("#e-tpl-addf").addEventListener("click", () => {
+    tplFields.push("");
+    renderTplFields();
+  });
+  m.querySelector("#e-tpl-save").addEventListener("click", async () => {
+    const err = m.querySelector("#e-tpl-err");
+    err.textContent = "";
+    const name = m.querySelector("#e-tpl-name").value.trim();
+    if (!name) return (err.textContent = "请填写模板名称");
+    const clean = tplFields.map((f) => String(f || "").trim()).filter(Boolean);
+    if (!clean.length) return (err.textContent = "模板至少需要 1 个字段名");
+    const btn = m.querySelector("#e-tpl-save");
+    btn.disabled = true;
+    try {
+      S.extras.templates.push({ name, fields: clean });
+      await saveExtras();
+      // 新建后刷新下拉并选中，让用户立刻看到结果
+      const sel = m.querySelector("#e-template");
+      sel.innerHTML =
+        `<option value="">选择模板…</option>` +
+        S.extras.templates.map((t, i) => `<option value="${i}">${escapeHtml(t.name)}</option>`).join("");
+      sel.value = String(S.extras.templates.length - 1);
+      tplBox.hidden = true;
+      const added = applyTemplateToCustom(S.extras.templates[S.extras.templates.length - 1], custom);
+      renderCustom();
+      editorDirty = true;
+      toast(`模板「${name}」已创建并套用${added ? `，新增 ${added} 个字段` : ""}`);
+    } catch (e) {
+      err.textContent = "保存失败：" + e.message;
+      btn.disabled = false;
+    }
+  });
+
+  /* ── 编辑器内新建分类（1.2.7） ── */
+  const catBox = m.querySelector("#e-cat-new");
+  m.querySelector("#e-new-cat").addEventListener("click", () => {
+    catBox.hidden = !catBox.hidden;
+    if (!catBox.hidden) m.querySelector("#e-cat-name").focus();
+  });
+  m.querySelector("#e-cat-cancel").addEventListener("click", () => {
+    catBox.hidden = true;
+  });
+  m.querySelector("#e-cat-name").addEventListener("keydown", (e) => {
+    if (e.key === "Enter") {
+      e.preventDefault();
+      m.querySelector("#e-cat-save").click();
+    }
+  });
+  m.querySelector("#e-cat-save").addEventListener("click", async () => {
+    const err = m.querySelector("#e-cat-err");
+    err.textContent = "";
+    const name = m.querySelector("#e-cat-name").value.trim();
+    if (!name) return (err.textContent = "请填写分类名称");
+    if (S.extras.categories.includes(name)) return (err.textContent = "该分类已存在");
+    const btn = m.querySelector("#e-cat-save");
+    btn.disabled = true;
+    try {
+      S.extras.categories.push(name);
+      await saveExtras();
+      const sel = m.querySelector("#e-category");
+      sel.innerHTML =
+        `<option value="">未分类</option>` +
+        S.extras.categories.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("");
+      sel.value = name;
+      m.querySelector("#e-cat-name").value = "";
+      catBox.hidden = true;
+      toast(`分类「${name}」已创建并选中`);
+    } catch (e) {
+      err.textContent = "保存失败：" + e.message;
+      btn.disabled = false;
+    }
   });
   // 附加网址（1.1.5）：与主网址一起构成该条目的全部可匹配站点，随密文同步
   const extraUrls = [...(Array.isArray(p.urls) ? p.urls : [])];
