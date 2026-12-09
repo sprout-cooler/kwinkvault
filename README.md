@@ -6,7 +6,7 @@
 
 `NAS 应用 v1.2.7` · `浏览器插件 v1.3.4` · `Docker 镜像 kwink/kwinkvault:1.2.7` · `零第三方依赖`
 
-一个服务端 + 一个浏览器插件，覆盖建库、自动填充、登录捕获与多端增量同步。
+一个服务端 + 一个浏览器插件，覆盖建库、自动填充、登录捕获与多端增量同步。  
 服务端只保存密文：没有标题、没有用户名、没有网址，解不开任何一条记录。
 
 [选部署形态](#deploy) · [形态互斥](#exclusive) · [Docker 部署](#docker) · [fnOS 安装](#fnos) · [插件配对](#pair) · [日常使用](#usage) · [备份恢复](#backup) · [排障](#trouble) · [验证清单](#verify) · [开发者](#dev)
@@ -15,41 +15,37 @@
 
 ---
 
-<a id="deploy"></a>
+## <a id="deploy"></a>一、两种部署形态（只选其一）
 
-## 一、两种部署形态（只选其一）
-
-**问：可以只用 Docker + 浏览器插件吗？** 可以，这正是 1.2.4 起新增的独立形态，完全不需要飞牛 fnOS。
+**问：可以只用 Docker + 浏览器插件吗？** 可以，这正是 1.2.4 起新增的独立形态，完全不需要飞牛 fnOS。  
 容器自带 Web 管理界面，浏览器插件负责日常填密码；**首次必须打开一次 Web 界面建库**（建库属于管理操作，插件不提供），之后日常使用只需要插件，改主密码、导出备份、生成新配对码、管理设备时才需要回 Web 端。
 
-| | Docker 独立部署 | fnOS 应用（fpk） |
-|---|---|---|
-| 适用环境 | x86_64 主机、NAS、云主机、本地电脑（官方镜像为 `linux/amd64`；ARM 主机从源码构建） | 飞牛 fnOS（应用中心） |
-| Web 管理界面 | 容器内 `8080`（官方镜像 Compose 宿主 `18080`），管理口令登录 | fnOS 桌面图标，复用 NAS 登录态 |
-| 插件连接 | 容器 `39231` 端口，Bearer 设备令牌 | 同一端口，Bearer 设备令牌 |
-| 身份来源 | `VAULT_ADMIN_PASSWORD` 管理口令 → HttpOnly 会话 | 统一网关注入的 `X-Trim-Userid`（按 NAS 用户隔离） |
-| 数据落点 | 卷 `/data`（纯密文） | `/var/apps/kwinkvault/var/data`（升级保留） |
-| 交付物 | Docker Hub 镜像 `kwink/kwinkvault:1.2.7`，或源码 `Dockerfile` + `docker-compose.yml` | `releases/kwinkvault_1.2.7_all_20261208.fpk` |
+|          | Docker 独立部署                                                                    | fnOS 应用（fpk）                                 |
+| -------- | ------------------------------------------------------------------------------ | -------------------------------------------- |
+| 适用环境     | x86_64 主机、NAS、云主机、本地电脑（官方镜像为 `linux/amd64`；ARM 主机从源码构建）                        | 飞牛 fnOS（应用中心）                                |
+| Web 管理界面 | 容器内 `8080`（官方镜像 Compose 宿主 `18080`），管理口令登录                                     | fnOS 桌面图标，复用 NAS 登录态                         |
+| 插件连接     | 容器 `39231` 端口，Bearer 设备令牌                                                      | 同一端口，Bearer 设备令牌                             |
+| 身份来源     | `VAULT_ADMIN_PASSWORD` 管理口令 → HttpOnly 会话                                      | 统一网关注入的 `X-Trim-Userid`（按 NAS 用户隔离）          |
+| 数据落点     | 卷 `/data`（纯密文）                                                                 | `/var/apps/kwinkvault/var/data`（升级保留）        |
+| 交付物      | Docker Hub 镜像 `kwink/kwinkvault:1.2.7`，或源码 `Dockerfile` + `docker-compose.yml` | `releases/kwinkvault_1.2.7_all_20261208.fpk` |
 
-> [!CAUTION]
-> **两种形态只能选其一，不能同时部署、不能互为备份、不能混用。**
-> 一套密码库只能由一种形态承载：**装了 fnOS fpk 就不要再起 Docker 容器，用了 Docker 就不要再装 fpk。**
-> 它们不是主备关系，而是两套互不相干的服务 —— 同时装不会带来冗余，只会带来端口冲突和数据分裂。
+> [!CAUTION]  
+> **两种形态只能选其一，不能同时部署、不能互为备份、不能混用。**  
+> 一套密码库只能由一种形态承载：**装了 fnOS fpk 就不要再起 Docker 容器，用了 Docker 就不要再装 fpk。**  
+> 它们不是主备关系，而是两套互不相干的服务 —— 同时装不会带来冗余，只会带来端口冲突和数据分裂。  
 > 即使分别放在两台机器上，也只是两个独立的库，插件一次只能连其中一个地址。
 
-两种形态共用**同一份服务端代码与加密内核**，保险库数据格式一致；插件不区分后端形态。
+两种形态共用**同一份服务端代码与加密内核**，保险库数据格式一致；插件不区分后端形态。  
 但「格式一致」只说明**数据可以迁移**，绝不表示**服务可以同时运行**。
 
-<a id="exclusive"></a>
+#### <a id="exclusive"></a>为什么不能兼用
 
-#### 为什么不能兼用
-
-| 冲突点 | 代码 / 配置依据 | 同时部署的后果 |
-|---|---|---|
-| 设备端口 `39231` | fpk 的 `manifest` 声明 `service_port=39231`，`cmd/main` 用 `TRIM_SERVICE_PORT` 注入 `DEVICE_PORT`；Docker 同样映射宿主 `39231` | 同一台 NAS 上第二个服务绑定端口失败，直接起不来 |
-| 数据目录 | fpk 落在 `${TRIM_PKGVAR}/data`（`/var/apps/kwinkvault/var/data`）；Docker 落在卷 `./data` → `/data/vaults` | 两套互不相干的库，写进其中一套，另一套永远看不到，也不会自动合并 |
-| 用户归属键 | fpk 用网关注入的 `X-Trim-Userid`（如 `1000`）→ `vaults/uid-1000/`；独立模式固定 `uid-standalone` → `vaults/uid-standalone/`（`store.js` 按 `uid-*` 分目录） | 即便把一方的 `data` 目录直接挂给容器，也会落在不同子目录，读不到对方的库 |
-| 插件配对 | 配对串由 `location.hostname + devicePort` 拼成**单一**服务端地址（`app.js`），设备令牌各存各的 `devices.json` | 插件只连其中一套；两边分别建库时极易误以为「已经同步了」 |
+| 冲突点          | 代码 / 配置依据                                                                                                                             | 同时部署的后果                                  |
+| ------------ | ------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| 设备端口 `39231` | fpk 的 `manifest` 声明 `service_port=39231`，`cmd/main` 用 `TRIM_SERVICE_PORT` 注入 `DEVICE_PORT`；Docker 同样映射宿主 `39231`                      | 同一台 NAS 上第二个服务绑定端口失败，直接起不来               |
+| 数据目录         | fpk 落在 `${TRIM_PKGVAR}/data`（`/var/apps/kwinkvault/var/data`）；Docker 落在卷 `./data` → `/data/vaults`                                    | 两套互不相干的库，写进其中一套，另一套永远看不到，也不会自动合并         |
+| 用户归属键        | fpk 用网关注入的 `X-Trim-Userid`（如 `1000`）→ `vaults/uid-1000/`；独立模式固定 `uid-standalone` → `vaults/uid-standalone/`（`store.js` 按 `uid-*` 分目录） | 即便把一方的 `data` 目录直接挂给容器，也会落在不同子目录，读不到对方的库 |
+| 插件配对         | 配对串由 `location.hostname + devicePort` 拼成**单一**服务端地址（`app.js`），设备令牌各存各的 `devices.json`                                                 | 插件只连其中一套；两边分别建库时极易误以为「已经同步了」             |
 
 #### 已经装了另一种，想换形态怎么办
 
@@ -61,11 +57,11 @@
 4. 新库里：设置 → 备份与迁移 → 从 CSV 导入并核对条数 → **重新配对插件**（旧配对码和设备令牌属于旧服务，不会带过来）
 5. 确认条目、网址、TOTP 全部可读后，再清理旧数据目录
 
-> [!WARNING]
-> **不要用 Web 端「导入密文备份（JSON）」跨形态搬数据。** 该入口只导入条目密文、不搬
-> `vaultKey`；每个库建库时随机生成独立 `vaultKey`（`shared/vault-crypto.js` 的 `newVaultKey`），
-> 实测用另一库的密钥解密会抛 `OperationError`，而 `fullReload` 对解密失败只写 `console.warn` ——
-> 界面提示「已导入 N 条」但列表里看不到，属于**静默失败**。密文备份用于同一库的离线存档，
+> [!WARNING]  
+> **不要用 Web 端「导入密文备份（JSON）」跨形态搬数据。** 该入口只导入条目密文、不搬  
+> `vaultKey`；每个库建库时随机生成独立 `vaultKey`（`shared/vault-crypto.js` 的 `newVaultKey`），  
+> 实测用另一库的密钥解密会抛 `OperationError`，而 `fullReload` 对解密失败只写 `console.warn` ——  
+> 界面提示「已导入 N 条」但列表里看不到，属于**静默失败**。密文备份用于同一库的离线存档，  
 > 跨形态一律走明文 CSV。也**不要**把 fpk 的 `data` 目录直接挂给容器当 `/data`。
 
 ```
@@ -79,18 +75,16 @@
               └──────── Web 端建库 / 配对 ──────┘
 ```
 
-> [!IMPORTANT]
-> **管理口令 ≠ 保险库主密码。** 管理口令只用于进入 Web 管理界面；主密码只在你本机派生密钥，永不上传。
+> [!IMPORTANT]  
+> **管理口令 ≠ 保险库主密码。** 管理口令只用于进入 Web 管理界面；主密码只在你本机派生密钥，永不上传。  
 > 丢了主密码还有**恢复码**；主密码和恢复码同时丢失，数据永久不可恢复 —— 端到端加密没有后门。
 
 ---
 
-<a id="quick"></a>
+## <a id="quick"></a>二、快速开始
 
-## 二、快速开始
-
-> [!WARNING]
-> **先选一种形态：Docker 或 fnOS fpk，只选其一。** 下面两组命令**只执行其中一组**，不要都跑。
+> [!WARNING]  
+> **先选一种形态：Docker 或 fnOS fpk，只选其一。** 下面两组命令**只执行其中一组**，不要都跑。  
 > 两者互斥，详见[为什么不能兼用](#exclusive)。
 
 **Docker Hub 官方镜像（最快，不需要源码）**
@@ -104,8 +98,8 @@ docker run -d --name kwinkvault --restart unless-stopped \
 # 浏览器打开 http://<主机IP>:8080 → 输入管理口令 → 创建保险库 → 保存恢复码
 ```
 
-> 8080 是常用端口，常被其它容器 / 本地服务占用。若报 `address already in use`，
-> **只改冒号左边的宿主端口**（`-p 18080:8080`），浏览器改开 `http://<主机IP>:18080`；
+> 8080 是常用端口，常被其它容器 / 本地服务占用。若报 `address already in use`，  
+> **只改冒号左边的宿主端口**（`-p 18080:8080`），浏览器改开 `http://<主机IP>:18080`；  
 > 设备端口 `39231` 保持不变，配对串不受影响。详见[排障速查](#trouble)。
 
 想用 Compose 管理，官方镜像版是**自包含**的（不建 `.env`，所有参数直接写在 yml 里）：
@@ -116,8 +110,8 @@ docker compose -f docker-compose.hub.yml up -d
 # 浏览器打开 http://<主机IP>:18080
 ```
 
-> 该文件默认把 Web 映射到宿主 `18080`（避开常见的 8080 占用）、设备端口 `39231`；
-> 想用 8080 就把端口行 `18080:8080` 改成 `8080:8080`。源码构建版 `docker-compose.yml`
+> 该文件默认把 Web 映射到宿主 `18080`（避开常见的 8080 占用）、设备端口 `39231`；  
+> 想用 8080 就把端口行 `18080:8080` 改成 `8080:8080`。源码构建版 `docker-compose.yml`  
 > 仍走 `.env` 模式，两个文件互不影响。
 
 从源码自行构建（可定制 / ARM 平台）：`cp .env.example .env && docker compose up -d --build`，详见 [3.2 部署步骤](#docker)。
@@ -130,9 +124,7 @@ docker compose -f docker-compose.hub.yml up -d
 
 ---
 
-<a id="docker"></a>
-
-## 三、Docker 部署手册
+## <a id="docker"></a>三、Docker 部署手册
 
 ### 3.1 前置条件
 
@@ -145,8 +137,8 @@ docker compose -f docker-compose.hub.yml up -d
 
 **方式 A · 官方预构建镜像（推荐）**
 
-镜像 `kwink/kwinkvault:1.2.7`（同时发布 `latest`），`linux/amd64`，压缩后约 59 MB，
-基于 `node:22-alpine`，以非 root 用户 `node` 运行，内置健康检查。不需要源码，也不需要本地装 Node。
+镜像 `kwink/kwinkvault:1.2.7`（同时发布 `latest`），`linux/amd64`，压缩后约 59 MB，  
+基于 `node:22-alpine`，以非 root 用户 `node` 运行，内置健康检查。不需要源码，也不需要本地装 Node。  
 两个 tag 当前 digest 均为 `sha256:ac307a874026909735dd13dbc9eaacdba69716892144285c610ccfa0d2786b11`。
 
 ```bash
@@ -166,20 +158,20 @@ docker compose -f docker-compose.hub.yml ps
 # 浏览器打开 http://<主机IP>:18080
 ```
 
-`docker-compose.hub.yml` 里所有值都是直接写死的：`image: kwink/kwinkvault:1.2.7`、
-端口 `18080:8080` 与 `39231:39231`、管理口令、会话时长、`./data:/data` 数据卷。
-改端口 / 口令 / 版本一律直接编辑这个文件再重跑 `up -d`；源码构建版 `docker-compose.yml`
+`docker-compose.hub.yml` 里所有值都是直接写死的：`image: kwink/kwinkvault:1.2.7`、  
+端口 `18080:8080` 与 `39231:39231`、管理口令、会话时长、`./data:/data` 数据卷。  
+改端口 / 口令 / 版本一律直接编辑这个文件再重跑 `up -d`；源码构建版 `docker-compose.yml`  
 仍使用 `.env`，两个文件互不影响、共用同一份 `./data/`。
 
-> 改了宿主直连端口时，`docker run` 需自行加 `-e DEVICE_EXTERNAL_PORT=<宿主端口>`；
-> Compose 里也必须同步改 `DEVICE_EXTERNAL_PORT`，否则配对串里的端口是错的。
-> 升级把 `image` 的 `1.2.4` 改成新版本号即可（默认锁定版本，避免 `latest` 意外跨版本）。
+> 改了宿主直连端口时，`docker run` 需自行加 `-e DEVICE_EXTERNAL_PORT=<宿主端口>`；  
+> Compose 里也必须同步改 `DEVICE_EXTERNAL_PORT`，否则配对串里的端口是错的。  
+> 升级把 `image` 的 `1.2.4` 改成新版本号即可（默认锁定版本，避免 `latest` 意外跨版本）。  
 > 两种部署方式的 `./data/` 完全兼容，来回切换不丢数据。
 
-> [!NOTE]
-> **宿主 8080 被占用**：`docker run` 只把 Web 映射改成 `-p 18080:8080`（容器内端口不动），浏览器开
-> `http://<主机IP>:18080`；`docker-compose.hub.yml` 默认就用的 `18080`，无需改动；
-> 源码构建版则在 `.env` 设 `WEB_PORT=18080` 后重跑 `up -d`。设备端口 39231 不变，配对串无需调整。
+> [!NOTE]  
+> **宿主 8080 被占用**：`docker run` 只把 Web 映射改成 `-p 18080:8080`（容器内端口不动），浏览器开  
+> `http://<主机IP>:18080`；`docker-compose.hub.yml` 默认就用的 `18080`，无需改动；  
+> 源码构建版则在 `.env` 设 `WEB_PORT=18080` 后重跑 `up -d`。设备端口 39231 不变，配对串无需调整。  
 > 上一次启动失败可能留下 `Created` 状态的同名容器，先 `docker rm -f kwinkvault` 再启动。
 
 **方式 B · 从源码构建**
@@ -208,9 +200,9 @@ docker compose logs vault  # 看到 "独立部署模式已启用" 即正常
 
 浏览器打开 `http://<主机IP>:8080`，输入管理口令，进入 Web 保险库。
 
-> [!TIP]
-> 改了宿主端口映射不用担心配对串：`compose` 会自动把 `DEVICE_EXTERNAL_PORT` 设为宿主端口，
-> Web 端「复制配对串」生成的插件地址因此始终正确。手动 `docker run` 时请自行加
+> [!TIP]  
+> 改了宿主端口映射不用担心配对串：`compose` 会自动把 `DEVICE_EXTERNAL_PORT` 设为宿主端口，  
+> Web 端「复制配对串」生成的插件地址因此始终正确。手动 `docker run` 时请自行加  
 > `-e DEVICE_EXTERNAL_PORT=<宿主端口>`。
 
 **不用 compose 也可以：**
@@ -226,10 +218,10 @@ docker run -d --name kwinkvault \
 
 ### 3.3 端口与数据
 
-| 端口 | 用途 | 鉴权 | 谁能访问 |
-|---|---|---|---|
-| `8080` | Web 管理界面 + Web API + WebSocket | 管理口令 → HttpOnly 会话 Cookie | 需要管理的人 |
-| `39231` | 插件配对 / 同步 API（仅 `/api/*`，不提供页面） | 配对码一次性兑换的 Bearer 设备令牌 | 浏览器插件 |
+| 端口      | 用途                              | 鉴权                        | 谁能访问   |
+| ------- | ------------------------------- | ------------------------- | ------ |
+| `8080`  | Web 管理界面 + Web API + WebSocket  | 管理口令 → HttpOnly 会话 Cookie | 需要管理的人 |
+| `39231` | 插件配对 / 同步 API（仅 `/api/*`，不提供页面） | 配对码一次性兑换的 Bearer 设备令牌     | 浏览器插件  |
 
 数据全部落在 `/data`（compose 默认挂到项目下 `./data/`）：
 
@@ -246,23 +238,23 @@ data/
 
 ### 3.4 常用运维
 
-下表的 `docker compose` 命令对**源码构建版**直接可用；官方镜像版请统一加
-`-f docker-compose.hub.yml`（例如 `docker compose -f docker-compose.hub.yml logs -f vault`）。
+下表的 `docker compose` 命令对**源码构建版**直接可用；官方镜像版请统一加  
+`-f docker-compose.hub.yml`（例如 `docker compose -f docker-compose.hub.yml logs -f vault`）。  
 改配置时，源码版改 `.env`，官方镜像版改 `docker-compose.hub.yml`。
 
-| 想做什么 | 命令 |
-|---|---|
-| 看日志 | `docker compose logs -f vault` |
-| 重启 | `docker compose restart` |
-| 升级（官方镜像） | 改 `docker-compose.hub.yml` 里 `image` 的版本号 → `docker compose -f docker-compose.hub.yml up -d`（`/data` 保留） |
-| 升级（源码更新后） | `git pull && docker compose up -d --build`（`/data` 保留） |
-| 改管理口令 | 官方镜像版改 `docker-compose.hub.yml` 的 `VAULT_ADMIN_PASSWORD_HASH`（须为 64 位十六进制）→ `-f docker-compose.hub.yml up -d`；源码版改 `.env` 的 `VAULT_ADMIN_PASSWORD` → `up -d`（旧会话立刻失效） |
-| 备份 | `docker compose stop && tar czf kv-backup.tgz data/ && docker compose start` |
-| 停止 / 卸载 | `docker compose down`（**不会删除** `./data/`；要彻底删除才手动删目录） |
-| 健康检查 | `curl http://127.0.0.1:18080/api/health`（官方镜像 Compose 默认端口；`docker run` 与源码版为 8080）→ `{"ok":true,"version":"1.2.7",...}` |
+| 想做什么      | 命令                                                                                                                                                                    |
+| --------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 看日志       | `docker compose logs -f vault`                                                                                                                                        |
+| 重启        | `docker compose restart`                                                                                                                                              |
+| 升级（官方镜像）  | 改 `docker-compose.hub.yml` 里 `image` 的版本号 → `docker compose -f docker-compose.hub.yml up -d`（`/data` 保留）                                                              |
+| 升级（源码更新后） | `git pull && docker compose up -d --build`（`/data` 保留）                                                                                                                |
+| 改管理口令     | 官方镜像版改 `docker-compose.hub.yml` 的 `VAULT_ADMIN_PASSWORD_HASH`（须为 64 位十六进制）→ `-f docker-compose.hub.yml up -d`；源码版改 `.env` 的 `VAULT_ADMIN_PASSWORD` → `up -d`（旧会话立刻失效） |
+| 备份        | `docker compose stop && tar czf kv-backup.tgz data/ && docker compose start`                                                                                          |
+| 停止 / 卸载   | `docker compose down`（**不会删除** `./data/`；要彻底删除才手动删目录）                                                                                                                 |
+| 健康检查      | `curl http://127.0.0.1:18080/api/health`（官方镜像 Compose 默认端口；`docker run` 与源码版为 8080）→ `{"ok":true,"version":"1.2.7",...}`                                              |
 
-> [!WARNING]
-> `docker compose down -v`、`docker volume prune`、删除 `./data/` 都会导致**数据不可恢复**（除非另有导出的密文备份）。
+> [!WARNING]  
+> `docker compose down -v`、`docker volume prune`、删除 `./data/` 都会导致**数据不可恢复**（除非另有导出的密文备份）。  
 > 备份请用 Web 端「设置 → 导出密文备份（JSON）」，它不依赖容器是否运行。
 
 ### 3.5 国内网络拉不到基础镜像
@@ -282,6 +274,7 @@ docker compose up -d --build
 手动 `docker build` 时等价写法：`docker build --build-arg BASE_IMAGE=<镜像地址> -t kwinkvault:local .`
 
 镜像内**没有任何 apt / npm 安装步骤**，构建只需拉一个基础镜像 + 拷入 268KB 源码。
+
 
 ### 3.6 用 HTTPS 反向代理（可选，推荐公网/半公网场景）
 
@@ -304,41 +297,40 @@ server {
 }
 ```
 
-同时把会话 Cookie 设为 Secure 并重建容器：源码版在 `.env` 设 `VAULT_COOKIE_SECURE=1`，
-官方镜像版把 `docker-compose.hub.yml` 里 `VAULT_COOKIE_SECURE` 改成 `"1"`。
+同时把会话 Cookie 设为 Secure 并重建容器：源码版在 `.env` 设 `VAULT_COOKIE_SECURE=1`，  
+官方镜像版把 `docker-compose.hub.yml` 里 `VAULT_COOKIE_SECURE` 改成 `"1"`。  
 插件地址仍是 `http://<主机IP>:39231`（或你为它单独配置的 TLS 终结），应用路径留空。
 
-> [!NOTE]
-> 直接走 `http://192.168.x.x:8080` 属于浏览器「非安全上下文」，没有 `crypto.subtle`。
-> 本项目内置纯 JS 加密内核自动接管，输出与原生 WebCrypto **逐字节一致**，代价是解锁时派生密钥慢 1–3 秒 ——
+> [!NOTE]  
+> 直接走 `http://192.168.x.x:8080` 属于浏览器「非安全上下文」，没有 `crypto.subtle`。  
+> 本项目内置纯 JS 加密内核自动接管，输出与原生 WebCrypto **逐字节一致**，代价是解锁时派生密钥慢 1–3 秒 ——  
 > 界面会显示「正在派生密钥…」，属预期行为，不是卡死。
 
 ### 3.7 独立模式的安全边界
 
-| 防线 | 实现 |
-|---|---|
-| 伪造身份 | 独立模式**完全不读** `X-Trim-*` 头；局域网内伪造这些头不会获得任何权限 |
-| 会话令牌 | 32 字节随机值，`HttpOnly` + `SameSite=Lax` Cookie，前端 JS 读不到；服务重启即失效 |
+| 防线   | 实现                                                              |
+| ---- | --------------------------------------------------------------- |
+| 伪造身份 | 独立模式**完全不读** `X-Trim-*` 头；局域网内伪造这些头不会获得任何权限                     |
+| 会话令牌 | 32 字节随机值，`HttpOnly` + `SameSite=Lax` Cookie，前端 JS 读不到；服务重启即失效   |
 | 口令爆破 | 同一 IP 连续 5 次错误锁定 60 秒；口令可用 sha256 哈希提供，避免 `docker inspect` 泄露明文 |
-| 端口隔离 | Web 会话 Cookie 在 `39231` 端口**无效**，设备端口只认 Bearer 设备令牌 |
-| 写操作 | 沿用同源 CSRF 校验 + 强制 `Content-Type: application/json` |
-| 数据 | 服务端只有密文；管理口令泄露 ≠ 保险库内容泄露（仍需主密码） |
+| 端口隔离 | Web 会话 Cookie 在 `39231` 端口**无效**，设备端口只认 Bearer 设备令牌             |
+| 写操作  | 沿用同源 CSRF 校验 + 强制 `Content-Type: application/json`              |
+| 数据   | 服务端只有密文；管理口令泄露 ≠ 保险库内容泄露（仍需主密码）                                 |
 
-管理口令支持明文或 sha256 哈希两种写法，服务端二选一（`^[a-f0-9]{64}$` 校验哈希格式）。
-源码构建版 `docker-compose.yml` 默认用明文（`.env` 里的 `VAULT_ADMIN_PASSWORD`），
-想改用哈希就把该行换成 `VAULT_ADMIN_PASSWORD_HASH: "${VAULT_ADMIN_PASSWORD_HASH:?请设置口令的 sha256 十六进制}"`。
-官方镜像版 `docker-compose.hub.yml` **已默认使用 `VAULT_ADMIN_PASSWORD_HASH`**（仓库被 Git 跟踪，
+管理口令支持明文或 sha256 哈希两种写法，服务端二选一（`^[a-f0-9]{64}$` 校验哈希格式）。  
+源码构建版 `docker-compose.yml` 默认用明文（`.env` 里的 `VAULT_ADMIN_PASSWORD`），  
+想改用哈希就把该行换成 `VAULT_ADMIN_PASSWORD_HASH: "${VAULT_ADMIN_PASSWORD_HASH:?请设置口令的 sha256 十六进制}"`。  
+官方镜像版 `docker-compose.hub.yml` **已默认使用 `VAULT_ADMIN_PASSWORD_HASH`**（仓库被 Git 跟踪，  
 不放明文口令）：文件里的 64 个 0 只是占位值，能启动但登不进去，部署前必须换成自己的哈希。
+
 生成方式：`printf '你的口令' | sha256sum`，取输出开头的 64 位十六进制串。
 
 ---
 
-<a id="fnos"></a>
+## <a id="fnos"></a>四、fnOS 应用安装（fpk）
 
-## 四、fnOS 应用安装（fpk）
-
-> [!WARNING]
-> 安装前确认这台 NAS 上**没有运行 KwinkVault 的 Docker 容器**：两种形态只选其一，见[为什么不能兼用](#exclusive)。
+> [!WARNING]  
+> 安装前确认这台 NAS 上**没有运行 KwinkVault 的 Docker 容器**：两种形态只选其一，见[为什么不能兼用](#exclusive)。  
 > 已用 Docker 的请先在原容器导出明文 CSV，卸载/停用后再按本章安装。
 
 1. 取包：`releases/kwinkvault_1.2.7_all_20261208.fpk`（版本化归档，只新增不覆盖）
@@ -346,27 +338,25 @@ server {
 3. 桌面打开「KwinkVault 密码管理器」→ 设置主密码 → **离线保存恢复码**
 4. 插件配对见下一节；配对串里的地址是 `http://<NAS-IP>:39231`（设备直连端口），**应用路径留空**
 
-> [!IMPORTANT]
-> 不要把插件地址填成 `http://<NAS-IP>:5666/app/kwinkvault`：飞牛统一网关对每个请求校验 NAS 网页登录态，
+> [!IMPORTANT]  
+> 不要把插件地址填成 `http://<NAS-IP>:5666/app/kwinkvault`：飞牛统一网关对每个请求校验 NAS 网页登录态，  
 > 插件没有网页会话，会拿到登录页 HTML 而不是 JSON（报 `BAD_RESPONSE`）。
 
 排障入口：`cat /var/apps/kwinkvault/var/app.log`。
 
 ---
 
-<a id="pair"></a>
-
-## 五、安装浏览器插件并配对
+## <a id="pair"></a>五、安装浏览器插件并配对
 
 ### 5.1 安装
 
 `extension/dist/` 下有现成的三端 zip（版本 `1.3.4`），也可自行 `cd extension && node build.js` 构建。
 
-| 浏览器 | 本地加载 | 商店包（`releases/` 归档） |
-|---|---|---|
-| Chrome | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.4_20261209.zip` |
-| Edge | `edge://extensions` → 开发人员模式 → 加载解压缩 | `kwinkvault-edge-1.3.4_20261209.zip` |
-| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入 | `kwinkvault-firefox-1.3.4_20261209.zip` |
+| 浏览器     | 本地加载                                                            | 商店包（`releases/` 归档）                     |
+| ------- | --------------------------------------------------------------- | --------------------------------------- |
+| Chrome  | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.4_20261209.zip`  |
+| Edge    | `edge://extensions` → 开发人员模式 → 加载解压缩                            | `kwinkvault-edge-1.3.4_20261209.zip`    |
+| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入                  | `kwinkvault-firefox-1.3.4_20261209.zip` |
 
 ### 5.2 一键配对（推荐）
 
@@ -386,42 +376,39 @@ kwinkvault://pair?base=http%3A%2F%2F192.168.1.10%3A39231&code=XXXX-XXXX-XXXX
 
 ### 5.3 状态与重新授权
 
-| 插件右上角 | 含义 / 处理 |
-|---|---|
-| 绿色「已同步」 | 正常 |
-| 「同步异常」 | 悬停看具体错误；多为地址写错、端口不通、令牌被吊销 |
-| ⟳ 刷新按钮 | 令牌失效时点击，后台走授权页重新授权，恢复同步；用配对码连接的设备会兜底跳设置页 |
-| 角标「1」 | 有登录凭据待处理，点开插件即可看到保存卡片 |
+| 插件右上角   | 含义 / 处理                                  |
+| ------- | ---------------------------------------- |
+| 绿色「已同步」 | 正常                                       |
+| 「同步异常」  | 悬停看具体错误；多为地址写错、端口不通、令牌被吊销                |
+| ⟳ 刷新按钮  | 令牌失效时点击，后台走授权页重新授权，恢复同步；用配对码连接的设备会兜底跳设置页 |
+| 角标「1」   | 有登录凭据待处理，点开插件即可看到保存卡片                    |
 
 ---
 
-<a id="usage"></a>
-
-## 六、日常使用手册
+## <a id="usage"></a>六、日常使用手册
 
 ### 6.1 首次：建库与恢复码
 
-Web 端首次打开点「创建保险库」：设置主密码 → 选派生强度（默认 310,000 次 PBKDF2-SHA256）→ 确认已记忆主密码 → 创建。
+Web 端首次打开点「创建保险库」：设置主密码 → 选派生强度（默认 310,000 次 PBKDF2-SHA256）→ 确认已记忆主密码 → 创建。  
 创建成功后弹出**恢复码**，它是忘记主密码时唯一的退路，**只显示这一次**，请打印或存进另一个密码库。
 
-> [!WARNING]
-> 恢复码明文从不上传，服务端只持有「用它包裹 vaultKey 的密文」。
+> [!WARNING]  
+> 恢复码明文从不上传，服务端只持有「用它包裹 vaultKey 的密文」。  
 > 丢了它 + 主密码，任何人都救不回来，包括开发者。
 
-<a id="import-guide"></a>
+#### <a id="import-guide"></a>从其他密码管理器导入
 
-#### 从其他密码管理器导入
-
-从 Bitwarden、1Password、LastPass、KeePass 等工具迁过来，走**明文 CSV 导入**这一条路。
+从 Bitwarden、1Password、LastPass、KeePass 等工具迁过来，走**明文 CSV 导入**这一条路。  
+导入器按**表头列名**识别格式，因此多数工具导出的 CSV 直接可用；表头对不上的，见下方「其他格式怎么办」。
 整个流程分三步：**在旧工具里导出 CSV → 在 KwinkVault 里导入 → 核对并清理源文件**。
 
 **第一步：在旧工具里导出 CSV**
 
-| 来源 | 导出操作 | 导出的表头 |
-|---|---|---|
-| Bitwarden | 桌面端或网页端 →「导出」→ 选「CSV 格式」→ 输入主密码 → 得到 `bitwarden_export.csv` | `folder,favorite,type,name,notes,fields,login_uri,login_username,login_password,login_totp` |
-| Chrome / Edge | 浏览器地址栏输入 `chrome://passwords`（Edge 输 `edge://passwords`）→ 右上角「⋮」→「导出密码」→ 选 CSV → 得到 `Passwords.csv` | `name,url,username,password,note` |
-| 1Password / LastPass / KeePass 等 | 用各自的「导出 → CSV」功能 | 表头各异，见下方说明 |
+| 来源                               | 导出操作                                                                                                | 导出的表头                                                                                       |
+| -------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Bitwarden                        | 桌面端或网页端 →「导出」→ 选「CSV 格式」→ 输入主密码 → 得到 `bitwarden_export.csv`                                         | `folder,favorite,type,name,notes,fields,login_uri,login_username,login_password,login_totp` |
+| Chrome / Edge                    | 浏览器地址栏输入 `chrome://passwords`（Edge 输 `edge://passwords`）→ 右上角「⋮」→「导出密码」→ 选 CSV → 得到 `Passwords.csv` | `name,url,username,password,note`                                                           |
+| 1Password / LastPass / KeePass 等 | 用各自的「导出 → CSV」功能                                                                                    | 表头各异，见下方说明                                                                                  |
 
 **第二步：在 KwinkVault 里导入**
 
@@ -439,11 +426,11 @@ Web 端首次打开点「创建保险库」：设置主密码 → 选派生强�
 
 **各来源的导入效果**
 
-| 来源 | 会带过来 | 不会带过来 / 需手动补 |
-|---|---|---|
-| Bitwarden | 标题、用户名、密码、网址、备注、TOTP | **收藏标记 `favorite` 不导入**；**文件夹 `folder` 不映射为分类**，需导入后手动归类；`fields` 列的自定义字段不导入；安全笔记 / 卡片 / 身份类条目会作为一条普通记录导入，原 notes 内容保留（为空时标注「非登录条目，原内容未完整迁移」） |
-| Chrome / Edge | 标题、网址、用户名、密码、备注 | 不含 TOTP 与分类，需要的条目导入后手动补 |
-| 本应用 CSV | 标题、用户名、密码、网址、TOTP、备注、分类 | 自定义字段不在 CSV 列里，迁移前需另行核对 |
+| 来源            | 会带过来                    | 不会带过来 / 需手动补                                                                                                                                  |
+| ------------- | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| Bitwarden     | 标题、用户名、密码、网址、备注、TOTP    | **收藏标记 `favorite` 不导入**；**文件夹 `folder` 不映射为分类**，需导入后手动归类；`fields` 列的自定义字段不导入；安全笔记 / 卡片 / 身份类条目会作为一条普通记录导入，原 notes 内容保留（为空时标注「非登录条目，原内容未完整迁移」） |
+| Chrome / Edge | 标题、网址、用户名、密码、备注         | 不含 TOTP 与分类，需要的条目导入后手动补                                                                                                                       |
+| 本应用 CSV       | 标题、用户名、密码、网址、TOTP、备注、分类 | 自定义字段不在 CSV 列里，迁移前需另行核对                                                                                                                       |
 
 **其他格式怎么办**
 
@@ -454,22 +441,22 @@ Web 端首次打开点「创建保险库」：设置主密码 → 选派生强�
 
 列名匹配不区分大小写，空格、下划线、连字符会被视为等价（`login_username`、`Login Username`、`loginusername` 都能识别），但**列的顺序无所谓**，按名字取不按位置取。
 
-> [!TIP]
+> [!TIP]  
 > 导入器按**列名**取值而非列位置，所以不同版本的导出文件列顺序变了也能正确解析；密码里含逗号、引号、换行同样能被正确拆解。
 
 **导入失败时**
 
-| 现象 | 原因 | 处理 |
-|---|---|---|
-| 「无法识别的 CSV 格式」 | 表头与三种格式都不匹配 | 按上表改表头 |
-| 「解析失败：文件为空」 | 选错文件，或源文件不是 CSV | 确认文件后重选 |
-| 「没有解析出任何条目」 | 表头正确但数据行全空，或旧工具导出的是加密/压缩格式 | 换用该工具的纯 CSV 导出 |
-| 提示「跳过 N 条不完整记录」 | 这些行**有内容但既无标题、也无密码、也无用户名**，多为文件夹占位行 | 属正常，可忽略；数量异常时回源文件核对 |
-| 导入的网址不对 | 源 CSV 里一个单元格塞了多个网址 | 导入后用「＋ 添加网址」补齐；多个网址仅取第一个 |
+| 现象              | 原因                                  | 处理                       |
+| --------------- | ----------------------------------- | ------------------------ |
+| 「无法识别的 CSV 格式」  | 表头与三种格式都不匹配                         | 按上表改表头                   |
+| 「解析失败：文件为空」     | 选错文件，或源文件不是 CSV                     | 确认文件后重选                  |
+| 「没有解析出任何条目」     | 表头正确但数据行全空，或旧工具导出的是加密/压缩格式          | 换用该工具的纯 CSV 导出           |
+| 提示「跳过 N 条不完整记录」 | 这些行**有内容但既无标题、也无密码、也无用户名**，多为文件夹占位行 | 属正常，可忽略；数量异常时回源文件核对      |
+| 导入的网址不对         | 源 CSV 里一个单元格塞了多个网址                  | 导入后用「＋ 添加网址」补齐；多个网址仅取第一个 |
 
-> [!WARNING]
-> 导入走的是**明文 CSV**，文件在你导出到导入之间的这段时间里是**未加密**的。
-> 请在本地磁盘上完成导出与导入，不要经过聊天软件、网盘或邮件中转；导入完成后立刻删除源文件。
+> [!WARNING]  
+> 导入走的是**明文 CSV**，文件在你导出到导入之间的这段时间里是**未加密**的。  
+> 请在本地磁盘上完成导出与导入，不要经过聊天软件、网盘或邮件中转；导入完成后立刻删除源文件。  
 > 需要的是**离线存档**（同一保险库、可解密回原样）而非迁移时，请改用「导出密文备份（JSON）」，见[备份与灾难恢复](#backup)。
 
 ### 6.2 条目管理
@@ -485,12 +472,12 @@ Web 端首次打开点「创建保险库」：设置主密码 → 选派生强�
 
 在登录框聚焦时，插件按「当前站点」给出候选，**排序精确到 (域名/IP) + 端口**：
 
-| 优先级 | 匹配情况 |
-|---|---|
-| 最高 | 同 host + 同端口 + 路径前缀命中 |
-| 高 | 同 host + 同端口 |
-| 中 | 同 host 异端口 / `www` 等价 + 同端口 |
-| 低 | 同注册域的子域 + 同端口 / 域亲和异端口 |
+| 优先级 | 匹配情况                        |
+| --- | --------------------------- |
+| 最高  | 同 host + 同端口 + 路径前缀命中       |
+| 高   | 同 host + 同端口                |
+| 中   | 同 host 异端口 / `www` 等价 + 同端口 |
+| 低   | 同注册域的子域 + 同端口 / 域亲和异端口      |
 
 插件弹窗列表里，当前标签页所属站点的条目置顶并标「本站」。同一主机不同端口（如 `:8080` 与 `:80`）分别保存、分别提示、互不合并。
 
@@ -502,72 +489,69 @@ Web 端首次打开点「创建保险库」：设置主密码 → 选派生强�
 2. **工具栏角标「1」**：不受页面跳转影响，随时可点开
 3. **插件弹窗保存卡片**：锁定状态下也暂存，解锁后出卡片
 
-三个动作：「保存 / 更新」「忽略」「一律不」（把该站点 host+端口 拉黑，此后不再提示）。
+三个动作：「保存 / 更新」「忽略」「一律不」（把该站点 host+端口 拉黑，此后不再提示）。  
 若同账密条目已存在，默认提示「**并入该条目**」而不是新建重复项。
 
 ### 6.5 同步与冲突
 
-插件与 Web 端是**对等客户端**，一轮同步固定「拉 → 推 → 再拉」，以最后拉回的数据为准。
-冲突时记录整体加密、无法字段级合并：本地新则覆盖；服务端新则接受服务端版本，**本地改动另存为「（冲突副本）」**，任何一边都不会被静默丢弃。
+插件与 Web 端是**对等客户端**，一轮同步固定「拉 → 推 → 再拉」，以最后拉回的数据为准。  
+冲突时记录整体加密、无法字段级合并：本地新则覆盖；服务端新则接受服务端版本，**本地改动另存为「（冲突副本）」**，任何一边都不会被静默丢弃。  
 Web 端变更由 WebSocket 推 seq 信号触发，插件由定时拉取触发（MV3 service worker 会被休眠）。
 
 ### 6.6 锁定、退出、导入导出
 
-| 操作 | 位置 | 效果 |
-|---|---|---|
-| 锁定 | Web 顶栏 / 插件弹窗 | 立即清除本机会话里的 vaultKey，需重新输主密码 |
-| 退出 | Web 顶栏（仅 Docker 独立模式） | 结束管理会话，回登录页；**不影响已配对插件** |
-| 导出密文备份 | 设置 → 备份与迁移 | JSON，纯密文；**仅适合同一保险库**的离线存档 / 文件级恢复 |
-| 导出明文 CSV | 设置 → 备份与迁移 | 明文，**跨形态迁移的唯一推荐方式**，用完删除文件 |
-| 导入密文备份 | 设置 → 备份与迁移 | 只导入条目密文；跨库因 `vaultKey` 不同会静默失败，见[为什么不能兼用](#exclusive) |
-| 导入 CSV | 设置 → 备份与迁移 →「从其他密码管理器迁移」 | 支持 KwinkVault / Bitwarden / Chrome / Edge 导出的 CSV，导入前预览条数；操作指引见[从其他密码管理器导入](#import-guide) |
+| 操作       | 位置                       | 效果                                                                                         |
+| -------- | ------------------------ | ------------------------------------------------------------------------------------------ |
+| 锁定       | Web 顶栏 / 插件弹窗            | 立即清除本机会话里的 vaultKey，需重新输主密码                                                                |
+| 退出       | Web 顶栏（仅 Docker 独立模式）    | 结束管理会话，回登录页；**不影响已配对插件**                                                                   |
+| 导出密文备份   | 设置 → 备份与迁移               | JSON，纯密文；**仅适合同一保险库**的离线存档 / 文件级恢复                                                         |
+| 导出明文 CSV | 设置 → 备份与迁移               | 明文，**跨形态迁移的唯一推荐方式**，用完删除文件                                                                 |
+| 导入密文备份   | 设置 → 备份与迁移               | 只导入条目密文；跨库因 `vaultKey` 不同会静默失败，见[为什么不能兼用](#exclusive)                                      |
+| 导入 CSV   | 设置 → 备份与迁移 →「从其他密码管理器迁移」 | 支持 KwinkVault / Bitwarden / Chrome / Edge 导出的 CSV，导入前预览条数；操作指引见[从其他密码管理器导入](#import-guide) |
 
 ---
 
-<a id="backup"></a>
+## <a id="backup"></a>七、备份与灾难恢复
 
-## 七、备份与灾难恢复
-
-**推荐顺序：Web 端导出密文备份 → 再备份 `/data` 卷。** 前者是自包含的单文件，数据格式跨形态一致，
-适合**同一保险库**的离线存档与文件级恢复；**换形态（Docker ↔ fnOS）请改用明文 CSV 导出后在新库导入**，
+**推荐顺序：Web 端导出密文备份 → 再备份 `/data` 卷。** 前者是自包含的单文件，数据格式跨形态一致，  
+适合**同一保险库**的离线存档与文件级恢复；**换形态（Docker ↔ fnOS）请改用明文 CSV 导出后在新库导入**，  
 原因与步骤见[为什么不能兼用](#exclusive)。
 
-| 场景 | 处理 |
-|---|---|
+| 场景                | 处理                                              |
+| ----------------- | ----------------------------------------------- |
 | 容器被删但 `./data/` 在 | 重新 `docker compose up -d --build`，数据自动加载；插件令牌保留 |
-| 主密码忘了 | 用恢复码在解锁页重置；成功后**换发新恢复码**，旧的立即作废 |
-| 恢复码丢了但还能解锁 | 设置 → 重新生成恢复码，旧的立即作废 |
-| 主密码 + 恢复码都丢了 | 不可恢复。若有密文备份，也仍需二者之一 |
-| 升级后异常 | `/data` 未动，可回退到旧镜像/旧 fpk；Web 端密文备份兜底 |
+| 主密码忘了             | 用恢复码在解锁页重置；成功后**换发新恢复码**，旧的立即作废                 |
+| 恢复码丢了但还能解锁        | 设置 → 重新生成恢复码，旧的立即作废                             |
+| 主密码 + 恢复码都丢了      | 不可恢复。若有密文备份，也仍需二者之一                             |
+| 升级后异常             | `/data` 未动，可回退到旧镜像/旧 fpk；Web 端密文备份兜底            |
 
 ---
 
-<a id="trouble"></a>
+## <a id="trouble"></a>八、排障速查
 
-## 八、排障速查
-
-| 现象 | 常见根因 / 处理 |
-|---|---|
-| 同时装了 fpk 和 Docker：第二个服务起不来、插件连上是空库、新条目在另一边看不到 | 两种形态**互斥**，见[为什么不能兼用](#exclusive)。只保留一套：原形态导出明文 CSV → 停掉并卸载其中一套 → 另一套建库后导入 CSV → 重新配对插件。两套不会自动同步，也不要把 fpk 的 `data` 目录直接挂给容器 |
+| 现象                                                                   | 常见根因 / 处理                                                                                                                                                                                                                                                                                                                                                                                                         |
+| -------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 同时装了 fpk 和 Docker：第二个服务起不来、插件连上是空库、新条目在另一边看不到                        | 两种形态**互斥**，见[为什么不能兼用](#exclusive)。只保留一套：原形态导出明文 CSV → 停掉并卸载其中一套 → 另一套建库后导入 CSV → 重新配对插件。两套不会自动同步，也不要把 fpk 的 `data` 目录直接挂给容器                                                                                                                                                                                                                                                                                       |
 | `docker run` 报 `failed to bind host port ... address already in use` | 宿主 `8080` 被别的容器 / 进程占用（Docker Desktop 上常见于另一个正在运行的容器）。先查占用者：`docker ps -a --format '{{.Names}} {{.Ports}}'`、`netstat -ano \| findstr :8080`。推荐**只改宿主 Web 映射**为 `-p 18080:8080 -p 39231:39231`，浏览器开 `:18080`；设备端口不动则配对串不变（`docker-compose.hub.yml` 默认已是 `18080`；源码版在 `.env` 设 `WEB_PORT=18080` 后重跑 `up -d`）。别改容器内 `8080/39231`，也别用 `docker compose down -v`。上次启动失败可能留下 `Created` 的同名容器，先 `docker rm -f kwinkvault` |
-| 容器起不来，日志提示「需要管理口令」 | 源码构建版 `.env` 没设 `VAULT_ADMIN_PASSWORD`（或 HASH）；独立模式强制要求。官方镜像 Compose 内置的是占位哈希（64 个 0，格式合法所以能启动、但登不进去），把 `docker-compose.hub.yml` 里 `VAULT_ADMIN_PASSWORD_HASH` 换成自己口令的 sha256（64 位十六进制）即可；写错成非 64 位 hex 会被服务端拒绝启动 |
-| 打开 Web 一直是登录页，输对口令也回登录页 | 会话 Cookie 没带上：检查是否经 HTTPS 反代却没设 `VAULT_COOKIE_SECURE=1`；或浏览器禁用了 Cookie |
-| 登录接口 429 | 连续 5 次错误触发 60 秒锁定，等一会再试 |
-| 页面样式全丢 / 图标破图 | Docker 形态也可能是把 `GATEWAY_PREFIX` 改成了非空值却没配好 `<base>`；独立部署应保持 `none` |
-| 创建/解锁特别慢（数秒） | 非安全上下文（HTTP + 局域网 IP）走纯 JS PBKDF2，比原生慢 10–30 倍，属预期；想快可上 HTTPS 或降低派生强度 |
-| 插件提示 `BAD_RESPONSE` / 一直「配对中」 | 地址填成了网关注口或应用路径没留空；改用一键配对串，地址应为 `http://<IP>:39231` |
-| 插件连不上 | `curl http://<IP>:39231/api/health` 应返回 JSON；检查宿主端口映射、防火墙、配对码是否过期（10 分钟） |
-| 配对成功但提示「保险库还没创建」 | 正常中间态：去 Web 端建库，回插件点「重新检查保险库」，不浪费配对码 |
-| 改了宿主端口后配对串地址不对 | `DEVICE_EXTERNAL_PORT` 要等于宿主端口；compose 已自动处理，手动 `docker run` 需显式传 |
-| Web 端复制配对码/恢复码没反应 | 非安全上下文下 `navigator.clipboard` 不可用；界面会降级到选中文本提示手动 Ctrl+C |
-| fnOS：打开 502 / 安装脚本错误 | 看 `/var/apps/kwinkvault/var/app.log`；多为脚本 CRLF/BOM 或 node 路径，打包门禁已拦，手工改过需重跑构建 |
-| fnOS：页面白屏、点什么都没反应 | `lib/*.js` 全局名撞名或 `[hidden]` 遮罩；跑 `node tools/test-gateway.mjs` 与 `tools/browser-verify.mjs` 定位 |
+| 容器起不来，日志提示「需要管理口令」                                                   | 源码构建版 `.env` 没设 `VAULT_ADMIN_PASSWORD`（或 HASH）；独立模式强制要求。官方镜像 Compose 内置的是占位哈希（64 个 0，格式合法所以能启动、但登不进去），把 `docker-compose.hub.yml` 里 `VAULT_ADMIN_PASSWORD_HASH` 换成自己口令的 sha256（64 位十六进制）即可；写错成非 64 位 hex 会被服务端拒绝启动                                                                                                                                                                                                 |
+| 打开 Web 一直是登录页，输对口令也回登录页                                              | 会话 Cookie 没带上：检查是否经 HTTPS 反代却没设 `VAULT_COOKIE_SECURE=1`；或浏览器禁用了 Cookie                                                                                                                                                                                                                                                                                                                                            |
+| 登录接口 429                                                             | 连续 5 次错误触发 60 秒锁定，等一会再试                                                                                                                                                                                                                                                                                                                                                                                           |
+| 页面样式全丢 / 图标破图                                                        | Docker 形态也可能是把 `GATEWAY_PREFIX` 改成了非空值却没配好 `<base>`；独立部署应保持 `none`                                                                                                                                                                                                                                                                                                                                                |
+| 创建/解锁特别慢（数秒）                                                         | 非安全上下文（HTTP + 局域网 IP）走纯 JS PBKDF2，比原生慢 10–30 倍，属预期；想快可上 HTTPS 或降低派生强度                                                                                                                                                                                                                                                                                                                                             |
+| 插件提示 `BAD_RESPONSE` / 一直「配对中」                                        | 地址填成了网关注口或应用路径没留空；改用一键配对串，地址应为 `http://<IP>:39231`                                                                                                                                                                                                                                                                                                                                                                |
+| 插件连不上                                                                | `curl http://<IP>:39231/api/health` 应返回 JSON；检查宿主端口映射、防火墙、配对码是否过期（10 分钟）                                                                                                                                                                                                                                                                                                                                          |
+| 配对成功但提示「保险库还没创建」                                                     | 正常中间态：去 Web 端建库，回插件点「重新检查保险库」，不浪费配对码                                                                                                                                                                                                                                                                                                                                                                              |
+| 改了宿主端口后配对串地址不对                                                       | `DEVICE_EXTERNAL_PORT` 要等于宿主端口；compose 已自动处理，手动 `docker run` 需显式传                                                                                                                                                                                                                                                                                                                                                 |
+| Web 端复制配对码/恢复码没反应                                                    | 非安全上下文下 `navigator.clipboard` 不可用；界面会降级到选中文本提示手动 Ctrl+C                                                                                                                                                                                                                                                                                                                                                           |
+| fnOS：打开 502 / 安装脚本错误                                                 | 看 `/var/apps/kwinkvault/var/app.log`；多为脚本 CRLF/BOM 或 node 路径，打包门禁已拦，手工改过需重跑构建                                                                                                                                                                                                                                                                                                                                     |
+| fnOS：页面白屏、点什么都没反应                                                    | `lib/*.js` 全局名撞名或 `[hidden]` 遮罩；跑 `node tools/test-gateway.mjs` 与 `tools/browser-verify.mjs` 定位                                                                                                                                                                                                                                                                                                                   |
 
 日志入口：Docker `docker compose logs -f vault`；fnOS `cat /var/apps/kwinkvault/var/app.log`。
 
 ---
 
 <a id="verify"></a>
+
 
 ## 九、真机验证清单（请按项确认）
 
