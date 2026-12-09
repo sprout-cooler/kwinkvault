@@ -583,12 +583,14 @@ function resolveTargetCommitish(repoRoot, tag) {
  *
  * 已有该 tag 则跳过（幂等）。
  */
-async function ensureTagOnPlatform(plat, repo, tag, repoRoot, dryRun) {
+async function ensureTagOnPlatform(platKey, plat, repo, tag, repoRoot, dryRun) {
   // 用 API 查：tag 对应的发行版是否存在（发行版不存在不代表 tag 不存在，
   // 但这里只关心「远端有没有这个 tag」——用 ls-remote 更直接）
+  // 注意：这里必须按平台 key 判断，不能拿适配器对象比字符串
+  // （对象 !== "gitee" 恒成立，会静默落到 github.com —— 真实踩过的坑）
   const host =
-    plat === "gitee" ? "gitee.com"
-    : plat === "gitcode" ? "gitcode.com"
+    platKey === "gitee" ? "gitee.com"
+    : platKey === "gitcode" ? "gitcode.com"
     : "github.com";
 
   const tokenUrl = `https://x-access-token:${encodeURIComponent(plat.token)}@${host}/${repo.owner}/${repo.repo}.git`;
@@ -756,7 +758,7 @@ async function main() {
         continue;
       }
       // 发行版必须依附于 tag —— 平台没有就先用令牌补推
-      const tagState = await ensureTagOnPlatform(plat, repo, tag, repoRoot, args.dryRun);
+      const tagState = await ensureTagOnPlatform(key, plat, repo, tag, repoRoot, args.dryRun);
       if (!tagState.ok) {
         err(`${plat.label}：${tagState.reason}`);
         results[key] = { status: "failed", reason: tagState.reason };

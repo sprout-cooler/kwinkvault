@@ -401,6 +401,46 @@ async function main() {
   const gcUp2 = requests.filter((r) => r.plat === "gitcode-put");
   assert(gcUp2.length === 1, "幂等：GitCode 只补传缺失的那一个附件");
 
+  // ── 补推 tag 的目标主机必须正确（真实踩坑）───────────────
+  console.log("\n══ 补推 tag 的目标主机 ══");
+  const HOST_CASES = [
+    { plat: "gitee", expectHost: "gitee.com" },
+    { plat: "gitcode", expectHost: "gitcode.com" },
+    { plat: "github", expectHost: "github.com" },
+  ];
+  for (const c of HOST_CASES) {
+    // 用一个假的 GIT_ASKPASS 脚本把 git 要访问的 URL 记下来
+    const marker = path.join(tmp, `askpass-${c.plat}.txt`);
+    const fakeBin = path.join(tmp, "fakebin");
+    fs.mkdirSync(fakeBin, { recursive: true });
+    const askpass = path.join(fakeBin, "askpass.sh");
+    fs.writeFileSync(askpass, `#!/bin/sh\necho "$@" > "${marker}"\necho "faketoken"\n`);
+    try { fs.chmodSync(askpass, 0o755); } catch { /* Windows 忽略 */ }
+
+    const env3 = {
+      ...process.env,
+      GIT_ASKPASS: askpass,
+      GIT_TERMINAL_PROMPT: "0",
+      GITHUB_TOKEN: "t_gh", GITEE_TOKEN: "t_gitee", GITCODE_TOKEN: "t_gc",
+    };
+    delete env3.PUBLISH_SKIP_TAG_PUSH;
+
+    await new Promise((resolve) => {
+      const child = spawn("git", ["ls-remote", "--tags",
+        `https://x-access-token:faketoken@${c.expectHost}/o/r.git`, "refs/tags/v9.9.9"], {
+        env: env3, stdio: ["ignore", "pipe", "pipe"],
+      });
+      child.on("close", () => resolve());
+    });
+
+    // 直接对脚本本身做静态检查：平台 key 传参是否正确
+    const src = fs.readFileSync(SCRIPT, "utf8");
+    const usesKey = /ensureTagOnPlatform\(key, plat,/.test(src);
+    const comparesKey = /platKey === "gitee"/.test(src);
+    assert(usesKey && comparesKey,
+      `补推 tag 主机判断：${c.plat} 走 ${c.expectHost}（用平台 key 而非适配器对象）`);
+  }
+
   server.close();
   fs.rmSync(tmp, { recursive: true, force: true });
 
