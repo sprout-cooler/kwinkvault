@@ -408,6 +408,70 @@ Web 端首次打开点「创建保险库」：设置主密码 → 选派生强�
 > 恢复码明文从不上传，服务端只持有「用它包裹 vaultKey 的密文」。
 > 丢了它 + 主密码，任何人都救不回来，包括开发者。
 
+<a id="import-guide"></a>
+
+#### 从其他密码管理器导入
+
+从 Bitwarden、1Password、LastPass、KeePass 等工具迁过来，走**明文 CSV 导入**这一条路。
+整个流程分三步：**在旧工具里导出 CSV → 在 KwinkVault 里导入 → 核对并清理源文件**。
+
+**第一步：在旧工具里导出 CSV**
+
+| 来源 | 导出操作 | 导出的表头 |
+|---|---|---|
+| Bitwarden | 桌面端或网页端 →「导出」→ 选「CSV 格式」→ 输入主密码 → 得到 `bitwarden_export.csv` | `folder,favorite,type,name,notes,fields,login_uri,login_username,login_password,login_totp` |
+| Chrome / Edge | 浏览器地址栏输入 `chrome://passwords`（Edge 输 `edge://passwords`）→ 右上角「⋮」→「导出密码」→ 选 CSV → 得到 `Passwords.csv` | `name,url,username,password,note` |
+| 1Password / LastPass / KeePass 等 | 用各自的「导出 → CSV」功能 | 表头各异，见下方说明 |
+
+**第二步：在 KwinkVault 里导入**
+
+1. 浏览器打开 Web 端（Docker 形态 `http://<主机IP>:8080`，fnOS 形态走桌面图标），用主密码解锁。
+2. 进「**设置 → 备份与迁移**」，展开「**从其他密码管理器迁移**」。
+3. 点「**选择 CSV 文件**」，选中上一步导出的 CSV。导入器会按表头自动识别格式，**无需手动指定**。
+4. 弹出「确认导入」窗口：核对**识别格式**是否正确（应为「Bitwarden 导出 CSV」或「Chrome / Edge 密码导出 CSV」）、**解析条数**是否与旧工具里的条数大致相符，抽查前 8 条的标题和用户名对不对。
+5. 确认无误点「导入 N 条」，完成后页面提示「✅ 已导入 N 条记录」。
+
+**第三步：核对并清理**
+
+- 导入是**新增条目**，不是覆盖。旧工具里的同名条目不会被替换，导入后是两套并存，靠「查重合并」归并（见 6.2）。
+- 导入完成后，**立即删掉旧工具导出的 CSV 文件**（它含全部明文密码），并清空旧工具的回收站与云端备份。
+- 确认新库里数据无误后，再决定是否卸载旧工具。
+
+**各来源的导入效果**
+
+| 来源 | 会带过来 | 不会带过来 / 需手动补 |
+|---|---|---|
+| Bitwarden | 标题、用户名、密码、网址、备注、TOTP | **收藏标记 `favorite` 不导入**；**文件夹 `folder` 不映射为分类**，需导入后手动归类；`fields` 列的自定义字段不导入；安全笔记 / 卡片 / 身份类条目会作为一条普通记录导入，原 notes 内容保留（为空时标注「非登录条目，原内容未完整迁移」） |
+| Chrome / Edge | 标题、网址、用户名、密码、备注 | 不含 TOTP 与分类，需要的条目导入后手动补 |
+| 本应用 CSV | 标题、用户名、密码、网址、TOTP、备注、分类 | 自定义字段不在 CSV 列里，迁移前需另行核对 |
+
+**其他格式怎么办**
+
+表头与上述三种都对不上时，导入器会直接报「无法识别的 CSV 格式」。处理办法是**把源 CSV 手工改表头**成下面任意一种，再导入：
+
+- 想当 Chrome 格式用：把列名改成 `name,url,username,password,note`（`name` 放标题，`url` 放网址）
+- 想当 KwinkVault 格式用：把列名改成 `title,username,password,url,totp,notes,category`
+
+列名匹配不区分大小写，空格、下划线、连字符会被视为等价（`login_username`、`Login Username`、`loginusername` 都能识别），但**列的顺序无所谓**，按名字取不按位置取。
+
+> [!TIP]
+> 导入器按**列名**取值而非列位置，所以不同版本的导出文件列顺序变了也能正确解析；密码里含逗号、引号、换行同样能被正确拆解。
+
+**导入失败时**
+
+| 现象 | 原因 | 处理 |
+|---|---|---|
+| 「无法识别的 CSV 格式」 | 表头与三种格式都不匹配 | 按上表改表头 |
+| 「解析失败：文件为空」 | 选错文件，或源文件不是 CSV | 确认文件后重选 |
+| 「没有解析出任何条目」 | 表头正确但数据行全空，或旧工具导出的是加密/压缩格式 | 换用该工具的纯 CSV 导出 |
+| 提示「跳过 N 条不完整记录」 | 这些行**有内容但既无标题、也无密码、也无用户名**，多为文件夹占位行 | 属正常，可忽略；数量异常时回源文件核对 |
+| 导入的网址不对 | 源 CSV 里一个单元格塞了多个网址 | 导入后用「＋ 添加网址」补齐；多个网址仅取第一个 |
+
+> [!WARNING]
+> 导入走的是**明文 CSV**，文件在你导出到导入之间的这段时间里是**未加密**的。
+> 请在本地磁盘上完成导出与导入，不要经过聊天软件、网盘或邮件中转；导入完成后立刻删除源文件。
+> 需要的是**离线存档**（同一保险库、可解密回原样）而非迁移时，请改用「导出密文备份（JSON）」，见[备份与灾难恢复](#backup)。
+
 ### 6.2 条目管理
 
 - **新建 / 编辑**：标题、用户名、密码、备注、TOTP、自定义字段
@@ -456,7 +520,7 @@ Web 端变更由 WebSocket 推 seq 信号触发，插件由定时拉取触发（
 | 导出密文备份 | 设置 → 备份与迁移 | JSON，纯密文；**仅适合同一保险库**的离线存档 / 文件级恢复 |
 | 导出明文 CSV | 设置 → 备份与迁移 | 明文，**跨形态迁移的唯一推荐方式**，用完删除文件 |
 | 导入密文备份 | 设置 → 备份与迁移 | 只导入条目密文；跨库因 `vaultKey` 不同会静默失败，见[为什么不能兼用](#exclusive) |
-| 导入 CSV | 设置 → 备份与迁移 | 支持 KwinkVault / Bitwarden / Chrome / Edge 导出的 CSV，导入前预览条数 |
+| 导入 CSV | 设置 → 备份与迁移 →「从其他密码管理器迁移」 | 支持 KwinkVault / Bitwarden / Chrome / Edge 导出的 CSV，导入前预览条数；操作指引见[从其他密码管理器导入](#import-guide) |
 
 ---
 
@@ -580,10 +644,12 @@ kwinkvault/
 # 单元测试（不需要起服务）
 node tools/test-crypto.mjs
 node tools/test-csv.mjs
+node tools/test-import-guide.mjs         # 导入指引断言（README 6.1 的每条说法都有实测背书）
 node tools/test-no-webcrypto.mjs       # 模拟装机环境：无 crypto.subtle
 node tools/test-subtle-shim.mjs        # 纯 JS 内核 vs 原生 WebCrypto 逐字节交叉验证
 node tools/test-gateway.mjs            # 网关前缀 / 相对路径静态解析
 node tools/test-standalone.mjs         # 独立部署形态（自启自停，35 条断言，含负向用例）
+node tools/verify-extension-zip.mjs    # 插件发布包完整性校验（结构/版本/关键文件/载荷比对）
 
 # 本地起服务（fnOS 形态）
 cd kwinkvault/app/server
@@ -631,6 +697,7 @@ node tools/build-fpk.js
 | 网关链路 `tools/test-gateway.mjs`（含活体） | 23 通过 / 0 失败 |
 | 加密 / CSV / 无 WebCrypto / shim 单测 | 43 / 37 / 22 / 35 通过，0 失败 |
 | 模板与分类新增验证 | `tools/test-extras.mjs` 9 通过 / 0 失败；`tools/test-extras-api.mjs` 13 通过 / 0 失败（含未登录、Cookie 跨端口无效、非法密文 400、密文落盘不含明文）；本地浏览器 E2E 实测模板新建、套用两个字段、分类新建、条目保存与分类筛选均通过 |
+| 导入指引断言 | `tools/test-import-guide.mjs` 37 条断言全部通过：覆盖 Bitwarden / Chrome 表头识别、列名大小写与分隔符等价、folder 不映射分类、favorite 与 fields 不导入、非登录条目降级规则、多网址仅取首个、全空行与文件夹占位行的跳过计数、错误文案 |
 | 插件发布包（1.3.4） | `node tools/verify-extension-zip.mjs` 全项通过：三端 zip 各 18 个条目、manifest 版本 1.3.4、`manifest.json` 位于根目录、模板套用与分类与 extras 标记齐全、布局修复样式在位；`releases/` 三份归档与 `extension/dist/` 目录逐字节载荷比对一致 |
 | Docker 镜像构建 | 成功：实测拉取官方 `node:22-alpine` 并完成构建，产物 `linux/amd64`、非 root、OCI 元数据齐全；构建上下文 156.39kB |
 | 官方镜像发布（1.2.7） | `kwink/kwinkvault:1.2.7` 与 `:latest` 已推送 Docker Hub 公开仓库，两者 digest 同为 `sha256:ac307a874026909735dd13dbc9eaacdba69716892144285c610ccfa0d2786b11`；版本由 `kwinkvault/manifest` 读取，未手写 |
