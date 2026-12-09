@@ -29,6 +29,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { getToken } from "./release-tokens.mjs";
 
 // ──────────────────────────────────────────────────────────────
 // 参数解析
@@ -734,14 +735,16 @@ async function main() {
       continue;
     }
 
-    const token = plat.tokenEnv.map((e) => process.env[e]).find(Boolean);
-    if (!token) {
-      warn(`跳过 ${plat.label}：缺少令牌环境变量 ${plat.tokenEnv.join(" 或 ")}`);
+    // 令牌来源：环境变量优先，其次用户级令牌文件
+    // （本地一键发布走 release.mjs → 本脚本，令牌在文件里而非环境变量）
+    const tok = getToken(key);
+    if (!tok.value) {
+      warn(`跳过 ${plat.label}：缺少令牌（环境变量 ${plat.tokenEnv.join(" / ")} 或用户级令牌文件都没有）`);
       results[key] = { status: "skipped", reason: "缺少令牌" };
       if (args.strict) failed = true;
       continue;
     }
-    plat.token = token;
+    plat.token = tok.value;
 
     log(`\n━━ ${plat.label} ━━ ${repo.owner}/${repo.repo}`);
 
@@ -774,6 +777,13 @@ async function main() {
         log(`   ✔ 已创建发行版（${newId}）`);
       } catch (e) {
         err(`${plat.label}：${e.message}`);
+        // GitCode 的 API 令牌与 git 令牌是两套 —— 拿到 git 能用的令牌
+        // 在 API 层会 401。这是最容易踩的坑，给出明确指引。
+        if (key === "gitcode" && /401|Unauthorized/i.test(e.message)) {
+          err("   GitCode 提示：git 用的个人访问令牌与 API 用的 AtomGit 用户访问令牌是两种凭证。");
+          err("   请到 https://atomgit.com/setting/token-classic 重新创建带仓库权限的令牌，");
+          err("   然后执行：node scripts/release.mjs --set-token gitcode <新令牌>");
+        }
         results[key] = { status: "failed", reason: e.message };
         failed = true;
         continue;
@@ -818,6 +828,15 @@ async function main() {
     log(`   ${PLATFORMS[k].label}: ${v.status}${v.reason ? `（${v.reason}）` : ""}`);
   }
   if (args.dryRun) log("   （dry-run，未调用任何 API）");
+
+  // 全部平台都被跳过时必须明确报出来 —— 不能让调用方误以为发布成功了。
+  // 退出码 3 = 一个平台都没发（区别于 1 = 有平台失败）。
+  const vals = Object.values(results);
+  const allSkipped = vals.length > 0 && vals.every((v) => v.status === "skipped");
+  if (allSkipped) {
+    err("所有平台都未发布（缺少令牌）—— 本次没有创建任何发行版");
+    return 3;
+  }
 
   return failed ? 1 : 0;
 }

@@ -402,9 +402,21 @@ function main() {
   if (!args.noPublish) {
     log(`\n━━ 发布发行版 ━━`);
     const pubArgs = ["scripts/publish-release.mjs", "--tag", tag, "--platform", args.platform];
-    const r = spawnSync("node", pubArgs, { cwd: root, stdio: "inherit", shell: false });
+    // 用 pipe 捕获输出，以便判断「是否真的发布了」—— 不能只看退出码，
+    // 也不能在全部平台被跳过时还打「发布完成」。
+    const r = spawnSync("node", pubArgs, {
+      cwd: root, encoding: "utf8", shell: false,
+    });
+    const out = (r.stdout || "") + (r.stderr || "");
+    if (out.trim()) process.stdout.write(out);
     if (r.status !== 0) {
       err(`发布发行版失败（退出码 ${r.status}）`);
+      return 1;
+    }
+    // 退出码 3 = 子进程一个平台都没发（缺少令牌），1 = 有平台失败，0 = 成功
+    if (r.status === 3) {
+      err("没有创建任何发行版（所有平台都缺少令牌）");
+      log("   提交与推 tag 已完成，可稍后补发：node scripts/release.mjs --no-commit --no-push");
       return 1;
     }
     log(`\n✅ 发布完成：${appName} ${tag}`);

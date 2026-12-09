@@ -110,6 +110,41 @@ Gitee / GitCode 的 owner/repo 从这里取）。也可用环境变量
 
 > 注：飞牛应用中心上架是另一条链路（需人工提交审核），不由本流程覆盖。
 
+### 本地一键发布（不想配 CI 时用这个）
+
+```bash
+# 首次：把令牌存到用户级目录（一次性，配一次 6 个项目都能用）
+node scripts/release.mjs --set-token gitee <Gitee 令牌>
+node scripts/release.mjs --set-token gitcode <GitCode 令牌>
+node scripts/release.mjs --set-token github <GitHub 令牌>   # 可选
+
+# 之后每次发版，一条命令搞定
+node scripts/release.mjs --dry-run     # 先预演，看清楚要做什么
+node scripts/release.mjs --yes         # 提交 → 打 tag → 推 tag → 发三平台发行版
+```
+
+令牌存放位置：`~/.workbuddy/credentials/fpk-release/tokens.json`
+（**在用户目录，项目内不可能被 git 收进去**）。查看状态：`node scripts/release.mjs --show-tokens`
+
+常用开关：
+
+| 开关 | 作用 |
+|---|---|
+| `--dry-run` | 只预演，不做任何实际改动 |
+| `--no-commit` | 不自动提交（自己先提交好） |
+| `--no-push` | 不推 tag |
+| `--no-publish` | 只提交与推 tag，不发发行版 |
+| `--platform gitee` | 只发一个平台 |
+| `--tag v1.2.8` | 指定 tag（默认按 manifest 版本推算） |
+| `--yes` | 跳过交互确认 |
+
+**自动提交有安全护栏**：工作区里若存在「文件被删除」状态的项（别的流程留下的删除意图），
+**本次发布不会把它们一起提交** —— 提交即从 Git 历史移除，且未必有备份，这类操作必须由你单独拍板。
+
+**GitCode 注意**：git 用的个人访问令牌与 API 用的 AtomGit 用户访问令牌是**两种凭证**。
+git 层能用不代表 API 能用（API 会 401）。API 令牌请到
+<https://atomgit.com/setting/token-classic> 创建。
+
 ## <a id="deploy"></a>一、两种部署形态（只选其一）
 
 **问：可以只用 Docker + 浏览器插件吗？** 可以，这正是 1.2.4 起新增的独立形态，完全不需要飞牛 fnOS。  
