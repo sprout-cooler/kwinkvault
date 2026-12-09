@@ -54,4 +54,8 @@
 - 2026-12-09 补齐插件归档：commit `5cd69d0`（无新版本号，tag 仍为 v1.2.7），三端 main 已核验一致。**插件 zip 必须归档到 `releases/`**（`extension/build.js` 现已自动做，默认命名 `kwinkvault-<target>_<version>_<YYYYMMDD>.zip`，`--no-archive` 可关）；`extension/dist/` 被 `.gitignore` 的 `*.zip` 排除，**只放 dist 等于没留档**。
 - 归档判重只能用**载荷内容哈希**（条目名 + 解压字节，忽略时间戳）：zip 内嵌构建时间戳，同一份源码两次构建的字节 md5 必不同，用字节哈希判重会误判成新包并堆出 `_1`/`_2` 重复品。
 - `tools/verify-extension-zip.mjs` 是插件发布包的独立校验门禁（结构、manifest 版本、关键文件、新功能标记、与 dist/ 及 releases/ 归档的逐字节载荷比对），改插件代码后必跑。
-- `docker-compose.hub.yml` 设备管理口令默认用 `VAULT_ADMIN_PASSWORD_HASH`（64 位 0 占位，部署前必改）；`standalone-auth.js:56` 硬校验 `^[a-f0-9]{64}$`，格式错会拒绝启动。该文件设备端口为 `39231:39231`（曾出现 29231 笔误，已修）。
+- 2026-12-09 已完成 v1.2.8 Git 收尾：commit `57f3419` + annotated tag `v1.2.8`，gitee / gitcode / github 三端 main 与 tag 均已 `ls-remote` 核验一致，工作区干净。v1.2.8 = 编辑器内可直接新建模板与分类（Web 端）。
+- **`openModal()` 是单层覆盖**（`#modal-root` 的 innerHTML 整体替换）：编辑器里**不能**再开设置页的模板弹窗，会把编辑器连同已填内容一起冲掉。要在编辑器内加子表单，一律**内联展开**（如 `#e-tpl-new` / `#e-cat-new`），别叠弹窗。
+- 内联子表单展开时，Escape 必须先收起子表单再关编辑器 —— 否则用户已填的标题密码全丢（`closeModal()` 里已加这级拦截）。
+- 1.2.7 / latest digest `sha256:ac307a874026909735dd13dbc9eaacdba69716892144285c610ccfa0d2786b11`；1.2.8 / latest digest `sha256:67755d243a9f1c3350b1f1981e95ee08fa48cdd68f64c9c33d3db12f8227263f`（2026-12-09 发布，匿名实拉验证一致）。`linux/amd64`，基础镜像 `node:22-alpine`，非 root 用户 `node`。ARM 主机须从源码构建。
+- **Docker Desktop 不在 `C:\Program Files\Docker\`**，而在 `C:\Users\kwink\AppData\Local\Programs\DockerDesktop\`（`Docker Desktop.exe`）。发布镜像前若报 `npipe` 连不上，需手动启动它并等约 25 秒 daemon 才就绪；`sc query` 被安全策略拦截，别用。
