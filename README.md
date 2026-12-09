@@ -55,49 +55,76 @@
 
 ---
 
-## 发行版发布（推 tag 即自动发布）
+## 发行版发布（一条命令发三平台）
 
-打包产物（`releases/` 下的 fpk 与浏览器插件 zip）会在**推 tag 之后**由 CI 自动发布到
+打包产物（`releases/` 下的 fpk 与浏览器插件 zip）通过**本地一键入口**发布到
 GitHub / Gitee / GitCode 三个平台的「发行版」页面，并挂上附件供用户下载。
+
+**开发完成的标志不是「代码写完」，而是「用户能下载到这一版」** —— 所以构建成功后
+直接跑一键发布，不必停在「等你发版」。
+
+### 用法
 
 ```bash
 # 1) 构建（自动递增版本号，产物落在 releases/）
 node scripts/build-fpk.js <包目录> --tag      # KwinkGuide 用：bash scripts/build.sh --tag
 
-# 2) 提交并推送 tag —— 推到 GitHub 即触发 CI
-git add releases/ && git commit -m "v<版本>: <本次改动>"
-git push <每个远端> main --tags
+# 2) 一键发布：提交 → 打 tag → 推 tag 到所有远端 → 发三平台发行版
+node scripts/release.mjs --dry-run     # 先预演，确认附件与平台映射
+node scripts/release.mjs --yes         # 真发布
 ```
 
-CI 会做三件事：
+一键发布会做四件事：
 
 1. **预演**：先跑一次 `--dry-run`，确认附件清单与三平台映射正确（失败即中止，不会发半成品）
-2. **发布**：创建发行版并上传附件
-3. **幂等**：发行版已存在就复用，同名附件跳过不覆盖 —— 重跑安全
+2. **提交 + 打 tag**：版本号与 tag 强绑定；已有 tag 则复用，不重复打
+3. **推 tag**：推到所有远端
+4. **发布 + 幂等**：创建发行版并上传附件；发行版已存在就复用，同名附件跳过不覆盖 —— 重跑安全
 
-### 需要配置一次的 Secrets
+### 令牌
 
-在 GitHub 仓库 `Settings → Secrets and variables → Actions` 添加：
+令牌存在**用户级目录**（不在项目里，不可能被 git 收进去）：
 
-| Secret | 说明 |
-|---|---|
-| `GITEE_TOKEN` | Gitee 私人令牌，勾选 `projects` 权限 |
-| `GITCODE_TOKEN` | GitCode / AtomGit 用户访问令牌 |
-| `GITHUB_TOKEN` | Actions 内置，无需添加（工作流已申请 `contents: write`） |
-
-未配置某个平台的令牌时，该平台会被跳过（不影响其余平台）。
-
-### 本地手动发布（CI 不可用时的兜底）
-
-```bash
-export GITHUB_TOKEN=... GITEE_TOKEN=... GITCODE_TOKEN=...
-node scripts/publish-release.mjs --dry-run     # 先预演
-node scripts/publish-release.mjs                # 真发布
+```
+~/.workbuddy/credentials/fpk-release/tokens.json
 ```
 
-平台归属写在 `release.config.json`（CI 里 `actions/checkout` 只有 GitHub 远端，
-Gitee / GitCode 的 owner/repo 从这里取）。也可用环境变量
-`GITHUB_OWNER` / `GITEE_OWNER` / `GITCODE_OWNER` 等覆盖。
+```bash
+node scripts/release.mjs --set-token gitee <Gitee 令牌>      # 首次配置，配一次 6 个项目通用
+node scripts/release.mjs --set-token gitcode <GitCode 令牌>
+node scripts/release.mjs --set-token github <GitHub PAT>
+node scripts/release.mjs --show-tokens                        # 查看状态（不显示内容）
+```
+
+读取优先级：环境变量 > 令牌文件。令牌**绝不写进仓库、文档、提交记录或日志**。
+
+未配置某个平台的令牌时，该平台会被跳过（不影响其余平台），**并且会明确告诉你
+「哪几个平台发了、哪几个没发」**。
+
+> **GitCode 注意**：git 用的个人访问令牌与 API 用的 AtomGit 用户访问令牌是**两种凭证**。
+> git 层能用不代表 API 能用（API 会 401）。API 令牌请到
+> <https://atomgit.com/setting/token-classic> 创建。
+
+### 常用开关
+
+| 开关 | 作用 |
+|---|---|
+| `--dry-run` | 只预演，不做任何实际改动 |
+| `--no-commit` | 不自动提交（自己先提交好） |
+| `--no-push` | 不推 tag |
+| `--no-publish` | 只提交与推 tag，不发发行版 |
+| `--platform gitee` | 只发一个平台 |
+| `--tag v1.2.8` | 指定 tag（默认按 manifest 版本推算） |
+| `--yes` | 跳过交互确认 |
+
+### 发布后验证
+
+一键发布后会做验证（不是「命令没报错」就算完）：
+
+1. **匿名**读回发行版元数据（不带任何令牌）
+2. **匿名**下载每个附件，与仓库正本**比对 sha256**
+3. 插件 zip 另看：条目数 / `manifest.json` 在根 / 压缩包完整性
+4. **重跑一次**验证幂等（发行版数量不变、附件数不变）
 
 ### 附件体积限制
 
@@ -110,58 +137,10 @@ Gitee / GitCode 的 owner/repo 从这里取）。也可用环境变量
 
 > 注：飞牛应用中心上架是另一条链路（需人工提交审核），不由本流程覆盖。
 
-### 本地一键发布（不想配 CI 时用这个）
+### 踩坑与经验
 
-```bash
-# 首次：把令牌存到用户级目录（一次性，配一次 6 个项目都能用）
-node scripts/release.mjs --set-token gitee <Gitee 令牌>
-node scripts/release.mjs --set-token gitcode <GitCode 令牌>
-node scripts/release.mjs --set-token github <GitHub 令牌>   # 可选
-
-# 之后每次发版，一条命令搞定
-node scripts/release.mjs --dry-run     # 先预演，看清楚要做什么
-node scripts/release.mjs --yes         # 提交 → 打 tag → 推 tag → 发三平台发行版
-```
-
-令牌存放位置：`~/.workbuddy/credentials/fpk-release/tokens.json`
-（**在用户目录，项目内不可能被 git 收进去**）。查看状态：`node scripts/release.mjs --show-tokens`
-
-常用开关：
-
-| 开关 | 作用 |
-|---|---|
-| `--dry-run` | 只预演，不做任何实际改动 |
-| `--no-commit` | 不自动提交（自己先提交好） |
-| `--no-push` | 不推 tag |
-| `--no-publish` | 只提交与推 tag，不发发行版 |
-| `--platform gitee` | 只发一个平台 |
-| `--tag v1.2.8` | 指定 tag（默认按 manifest 版本推算） |
-| `--yes` | 跳过交互确认 |
-
-**自动提交有安全护栏**：工作区里若存在「文件被删除」状态的项（别的流程留下的删除意图），
-**本次发布不会把它们一起提交** —— 提交即从 Git 历史移除，且未必有备份，这类操作必须由你单独拍板。
-
-**GitCode 注意**：git 用的个人访问令牌与 API 用的 AtomGit 用户访问令牌是**两种凭证**。
-git 层能用不代表 API 能用（API 会 401）。API 令牌请到
-<https://atomgit.com/setting/token-classic> 创建。
-
-### 开发完成后：直接发三平台发行版
-
-**开发完成的标志不是「代码写完」，而是「用户能下载到这一版」。**
-
-```bash
-node scripts/release.mjs --dry-run     # 先预演，确认附件与平台映射
-node scripts/release.mjs --yes         # 提交 → 打 tag → 推 tag → 发三平台发行版
-```
-
-发版后会自动做发布后验证：匿名读回发行版元数据 → 匿名下载每个附件与仓库正本比对
-sha256 → 插件 zip 查结构完整性 → 重跑一次验幂等。
-
-**若某平台缺令牌，会明确告诉你「哪几个平台发了、哪几个没发」** —— 不会含糊地说成
-「已发布三平台」。Gitee 令牌已配置；GitHub 需 PAT，GitCode 需 AtomGit 用户访问令牌。
-
-> 踩坑与经验教训见项目群根目录的 `发行版发布-踩坑与经验.md`
-> （22 条真坑的症状→根因→修法→判据）。
+22 条真坑的症状→根因→修法→判据，见项目群根目录的
+`发行版发布-踩坑与经验.md`。
 
 ## <a id="deploy"></a>一、两种部署形态（只选其一）
 

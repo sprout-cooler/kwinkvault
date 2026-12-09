@@ -9,13 +9,13 @@
  *
  * 用法：
  *   node scripts/publish-release.mjs                       # 用 manifest 版本推算 tag，三平台全发
- *   node scripts/publish-release.mjs --tag v1.2.8           # 指定 tag（CI 里用 ref_name）
+ *   node scripts/publish-release.mjs --tag v1.2.8           # 指定 tag
  *   node scripts/publish-release.mjs --dry-run              # 只打印计划，不调 API
  *   node scripts/publish-release.mjs --platform gitee       # 只发一个平台
  *   node scripts/publish-release.mjs --assets a.fpk,b.zip   # 手动指定附件，跳过自动推断
  *
  * 令牌（只从环境变量读，绝不写进仓库）：
- *   GITHUB_TOKEN / GH_TOKEN   GitHub 令牌（Actions 里用内置的 GITHUB_TOKEN）
+ *   GITHUB_TOKEN / GH_TOKEN   GitHub 令牌（个人访问令牌，repo + workflow 权限）
  *   GITEE_TOKEN               Gitee 私人令牌（需 projects 权限）
  *   GITCODE_TOKEN             GitCode / AtomGit 用户访问令牌
  *
@@ -286,8 +286,8 @@ function parseRemoteUrl(url) {
  * 解析各平台 owner/repo。
  *
  * 优先级：环境变量 > release.config.json > git remote URL。
- * CI 里 actions/checkout 只配 GitHub 远端，Gitee/GitCode 拿不到 remote URL，
- * 所以必须支持配置文件与环境变量两种注入方式。
+ * 本地跑时 git remote 能解析三平台，但为了让归属关系显式可控，
+ * 也支持配置文件与环境变量两种注入方式（配置文件优先）。
  */
 function resolveRepos(repoRoot) {
   const repos = { github: null, gitee: null, gitcode: null };
@@ -553,8 +553,8 @@ const PLATFORMS = {
  * 解析要发布的提交（target_commitish）。
  *
  * 三个平台在创建发行版时都支持 target_commitish：tag 不存在就用它新建 tag。
- * 这解决了 CI 的一个现实约束 —— Actions 只 checkout GitHub 仓库，
- * 无权把 tag 推到 Gitee / GitCode；让平台自己按提交建 tag 更干净。
+ * 三平台都支持 target_commitish（tag 不存在时按它新建），
+ * 所以只要 Gitee/GitCode 上有那个提交，就能直接建发行版，不必先推 tag。
  */
 function resolveTargetCommitish(repoRoot, tag) {
   try {
@@ -577,8 +577,8 @@ function resolveTargetCommitish(repoRoot, tag) {
 /**
  * 确保目标平台有这个 tag。
  *
- * 发行版依附于 tag。CI 场景下 Actions 只 checkout GitHub 仓库，
- * Gitee / GitCode 上未必已有该 tag —— 但推 tag 会自动带上提交对象
+ * 发行版依附于 tag。Gitee / GitCode 上未必已有该 tag ——
+ * 但推 tag 会自动带上提交对象
  * （已用本地裸仓库实测：远端无任何分支时，推 tag 后远端有了完整提交），
  * 所以用令牌把 tag 推过去即可，无需先推分支。
  *
@@ -676,7 +676,7 @@ async function main() {
   const missing = assetPaths.filter((p) => !fs.existsSync(p));
   if (missing.length) {
     err(`以下附件在 releases/ 下不存在：${missing.map((m) => path.basename(m)).join(", ")}`);
-    err("   （CI 里若该文件未入库，发行版会缺附件 —— 检查 .gitignore 是否放行了 releases/ 下的该类文件）");
+    err("   （若该文件未入库，发行版会缺附件 —— 检查 .gitignore 是否放行了 releases/ 下的该类文件）");
     return 2;
   }
 

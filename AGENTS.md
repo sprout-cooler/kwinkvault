@@ -182,7 +182,7 @@
 
 ---
 
-## 🔺 0-F. 发行版自动发布（与铁律 0、0-B、0-C、0-D、0-E 同层）
+## 🔺 0-F. 发行版发布纪律（与铁律 0、0-B、0-C、0-D、0-E 同层）
 
 **打包完成必须能「一键发发行版」：产物自动挂到三平台「发行版」页面，幂等、令牌不入库。**
 
@@ -195,15 +195,18 @@
 构建（版本自动递增，产物落 releases/）
   → 打注解 tag（版本号与 tag 强绑定）
   → 推 tag 到各远端
-  → CI 自动创建发行版 + 上传附件（GitHub / Gitee / GitCode）
+  → 创建发行版 + 上传附件（GitHub / Gitee / GitCode）
 ```
+
+**触发方式：本地一键入口**（`node scripts/release.mjs`，见铁律 0-G）。
+**本项目群不走 CI 发布路线** —— 不需要 Actions、不需要配 Secrets。
 
 **✅ 必须做的：**
 
 - **平台覆盖**：至少 GitHub + Gitee（国内下载入口），有 GitCode 则一并。
 - **附件范围**：`.fpk` 应用安装包 **与** 浏览器插件分发 zip，缺一不可。
 - **幂等**：发行版已存在 → 复用并补齐缺失附件；同名附件 → 跳过不覆盖。**重跑必须安全。**
-- **令牌来源**：只从环境变量 / CI Secrets 读，**绝不写进仓库、文档、提交记录、日志**。
+- **令牌来源**：只从环境变量 / 用户级令牌文件读，**绝不写进仓库、文档、提交记录、日志**。
 - **预演**：发布前先跑 `--dry-run` 确认附件清单与平台映射，失败即中止 —— 不发半成品。
 - **体积预检**：发布前校验附件体积（GitHub 单件 2GiB、Gitee 单件 100MB、仓库总额 1GB）。
 - **失败可见**：平台返回的原始错误必须打出来，**不许把「上传失败」说成「已发布」**。
@@ -227,10 +230,11 @@
 
 **落地做法**：
 
+- `scripts/release.mjs` —— 一键入口（提交 → 打 tag → 推 tag → 发三平台发行版），见铁律 0-G。
 - `scripts/publish-release.mjs` —— 平台无关的发布脚本（owner/repo 从 `release.config.json`
   或环境变量取；附件从 `releases/` 按版本推断，fpk 按应用版本筛、插件 zip 按插件版本筛）。
-- `.github/workflows/publish-release.yml` —— 推 tag 触发，先预演后发布。
-- CI 里要 `git config --global credential.helper ""`（凭据助手在无人值守环境会报错）。
+- `scripts/release-tokens.mjs` —— 令牌读写（用户级文件 + 环境变量优先）。
+- **不使用 CI**（无 `.github/workflows/`，不需要 Actions Secrets）。
 
 **判定口诀：**
 
@@ -251,7 +255,7 @@
 | 位置 | `~/.workbuddy/credentials/fpk-release/tokens.json` |
 | 理由 | 令牌是**账号级**的（一个账号管多个项目），不是项目级 |
 | 安全 | 项目内不可能被 git 收进去；不写进仓库 / 文档 / 提交记录 / 日志 |
-| 读取优先级 | 环境变量 > 令牌文件（CI 用环境变量，本地用文件） |
+| 读取优先级 | 环境变量 > 令牌文件（本地发版用令牌文件；环境变量可临时覆盖） |
 | 写入命令 | `node scripts/release.mjs --set-token gitee <令牌>` |
 | 查看状态 | `node scripts/release.mjs --show-tokens`（不显示内容，只显示来源与长度） |
 
@@ -340,7 +344,7 @@ node scripts/release.mjs --yes         # 提交 → 打 tag → 推 tag → 发�
 **默认放行 ≠ 免验证** —— 上面的发布后验证是强制的。
 
 **若某平台令牌缺失**：Gitee 令牌已配置，可正常发；
-GitHub 需 PAT（CI 路线用 Actions 内置 `GITHUB_TOKEN`）；
+GitHub 需 **PAT**（`repo` + `workflow` 权限）；
 GitCode 需 **AtomGit 用户访问令牌**（`atomgit.com/setting/token-classic`）——
 git 能用的个人访问令牌在 API 层会 401，两者不是同一种凭证。
 
