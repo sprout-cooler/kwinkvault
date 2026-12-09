@@ -145,6 +145,24 @@ node scripts/release.mjs --yes         # 提交 → 打 tag → 推 tag → 发�
 git 层能用不代表 API 能用（API 会 401）。API 令牌请到
 <https://atomgit.com/setting/token-classic> 创建。
 
+### 开发完成后：直接发三平台发行版
+
+**开发完成的标志不是「代码写完」，而是「用户能下载到这一版」。**
+
+```bash
+node scripts/release.mjs --dry-run     # 先预演，确认附件与平台映射
+node scripts/release.mjs --yes         # 提交 → 打 tag → 推 tag → 发三平台发行版
+```
+
+发版后会自动做发布后验证：匿名读回发行版元数据 → 匿名下载每个附件与仓库正本比对
+sha256 → 插件 zip 查结构完整性 → 重跑一次验幂等。
+
+**若某平台缺令牌，会明确告诉你「哪几个平台发了、哪几个没发」** —— 不会含糊地说成
+「已发布三平台」。Gitee 令牌已配置；GitHub 需 PAT，GitCode 需 AtomGit 用户访问令牌。
+
+> 踩坑与经验教训见项目群根目录的 `发行版发布-踩坑与经验.md`
+> （22 条真坑的症状→根因→修法→判据）。
+
 ## <a id="deploy"></a>一、两种部署形态（只选其一）
 
 **问：可以只用 Docker + 浏览器插件吗？** 可以，这正是 1.2.4 起新增的独立形态，完全不需要飞牛 fnOS。  
