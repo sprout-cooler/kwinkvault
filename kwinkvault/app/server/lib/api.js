@@ -19,8 +19,9 @@
 
 const { sendJson, sendError, readJsonBody, parseUrl, nowIso } = require("./http-utils");
 const { sanitizeDeviceId } = require("./auth");
+const { checkUpdate } = require("./update-check");
 
-const APP_VERSION = "1.2.8";
+const APP_VERSION = "1.2.9";
 const BODY_LIMIT = 1024 * 1024; // 1MB
 
 function clientIp(req) {
@@ -135,6 +136,12 @@ class Api {
     this._routes = {
       "GET /api/health": (req, res) => {
         sendJson(res, 200, { ok: true, version: APP_VERSION, time: nowIso() });
+      },
+
+      // 检查更新：服务端代取 Gitee releases/latest，前端只发同源相对请求（见 lib/update-check.js）。
+      // 契约要求「永远 HTTP 200」——取不到更新源时回 ok:false，前端降级为「请到应用中心更新」。
+      "GET /api/update-check": async (req, res) => {
+        sendJson(res, 200, await checkUpdate(APP_VERSION));
       },
 
       "GET /api/session": (req, res) => {

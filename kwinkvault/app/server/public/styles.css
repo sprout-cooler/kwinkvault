@@ -57,7 +57,7 @@ h2 { font-size: 15px; margin: 26px 0 8px; padding-top: 14px; border-top: 1px sol
 }
 .brand { display: flex; align-items: center; gap: 8px; font-weight: 600; }
 .brand small { color: var(--muted); font-weight: 400; font-size: 13px; margin-left: 10px; white-space: nowrap; }
-.app-ver { font-size: 12px; font-weight: 400; color: var(--muted); white-space: nowrap; }
+/* 顶栏版本号改由公共脚本的 .fn-ver-badge 渲染（样式由脚本自己注入，这里不再重复定义） */
 @media (max-width: 640px) { .brand small { display: none; } }
 .top-actions { display: flex; align-items: center; gap: 8px; }
 

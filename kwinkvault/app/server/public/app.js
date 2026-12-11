@@ -99,13 +99,8 @@ function touchActivity() {
 /* ───────────── 启动 ───────────── */
 
 async function boot() {
-  // 顶栏版本号：/health 是公开接口，未登录/锁定/异常状态下都能显示（与插件端统一为 12px 灰色小字）
-  api("GET", "/health")
-    .then((h) => {
-      const el = document.getElementById("app-ver");
-      if (el && h.version) el.textContent = "v" + h.version;
-    })
-    .catch(() => {});
+  // 顶栏版本号已交给公共脚本 lib/fn-app-chrome.js（读 /api/health 填到 [data-fn-version]），
+  // 本文件不再重复取版本，避免两套版本来源各自漂移。
 
   // 加密内核自检：纯 JS 兜底在非安全上下文（HTTP + 非 localhost）下自动接管。
   // 这不是异常情况 —— 飞牛桌面就是这么打开应用的 —— 但要如实告诉用户，
