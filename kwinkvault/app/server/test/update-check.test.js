@@ -11,7 +11,7 @@ const { afterEach, describe, test, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const https = require('node:https');
 
-const { checkUpdate } = require('../lib/update-check.js');
+const { checkUpdate, compareVersion } = require('../lib/update-check.js');
 
 /** 伪造 ClientRequest：只实现被测代码真正用到的 on / destroy */
 function makeReq() {
@@ -69,6 +69,15 @@ function stubNetwork(scenario) {
     } else if (scenario.kind === 'timeout') {
       // 生产代码在 'timeout' 里调 req.destroy(err)，由假的 destroy 转成 'error'
       setImmediate(() => req.emit('timeout'));
+    } else if (scenario.kind === 'res-error') {
+      // 真实 Node 在响应体中途被复位时只把 'error' 发给 res（req 不会再报）
+      const res = makeRes(200, '');
+      onResponse(res);
+      setImmediate(() => res.emit('error', new Error('aborted')));
+    } else if (scenario.kind === 'too-large') {
+      const res = makeRes(200, '');
+      onResponse(res);
+      setImmediate(() => res.emit('data', Buffer.alloc(600 * 1024)));
     } else {
       setImmediate(() => req.emit('error', scenario.error));
     }
@@ -138,5 +147,52 @@ describe('checkUpdate 的降级契约（失败一律返回 ok:false，不抛异�
     const result = await checkUpdate('1.0.0');
     assert.strictEqual(result.ok, true);
     assert.strictEqual(result.hasUpdate, false);
+  });
+});
+
+/** 兜底：固定 ms 内必须 settle，用来把「Promise 永挂」暴露成失败而不是把测试跑挂 */
+function settleWithin(promise, ms) {
+  return Promise.race([
+    promise,
+    new Promise((_, reject) => setTimeout(() => reject(new Error(`Promise 在 ${ms}ms 内没有 settle（疑似悬挂）`)), ms))
+  ]);
+}
+
+describe('响应体异常：中途断连 / 超上限都必须快速降级，不能悬挂', () => {
+  test("响应体中途被上游复位（res 'error'）→ ok:false / network，且立即 settle", async () => {
+    stubNetwork({ kind: 'res-error' });
+    const result = await settleWithin(checkUpdate('1.0.0'), 1000);
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual(result.reason, 'network');
+  });
+
+  test('响应体超过上限 → ok:false / network（不做无上限缓冲）', async () => {
+    stubNetwork({ kind: 'too-large' });
+    const result = await settleWithin(checkUpdate('1.0.0'), 1000);
+    assert.strictEqual(result.ok, false);
+    assert.match(result.message, /响应过大/);
+  });
+
+  test('非 JSON（上游回 HTML 错误页）→ ok:false / network', async () => {
+    stubNetwork({ kind: 'response', statusCode: 200, body: '<html>502 Bad Gateway</html>' });
+    const result = await checkUpdate('1.0.0');
+    assert.strictEqual(result.ok, false);
+    assert.strictEqual(result.reason, 'network');
+  });
+});
+
+describe('compareVersion 边界（按数字段比较，不是字符串比较）', () => {
+  test('1.0.10 > 1.0.9', () => {
+    assert.strictEqual(compareVersion('1.0.10', '1.0.9'), 1);
+    assert.strictEqual(compareVersion('1.0.9', '1.0.10'), -1);
+  });
+
+  test('段数不同按缺省 0 补齐：0.2 == 0.2.0', () => {
+    assert.strictEqual(compareVersion('0.2', '0.2.0'), 0);
+  });
+
+  test('v 前缀与空白不影响结果', () => {
+    assert.strictEqual(compareVersion(' v1.2.3 ', '1.2.3'), 0);
+    assert.strictEqual(compareVersion('V2.0.0', '1.9.9'), 1);
   });
 });

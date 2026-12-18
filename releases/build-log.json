@@ -198,5 +198,14 @@
     "fpk": "kwinkvault_1.2.11_all_20261213.fpk",
     "commit": "04c3aa7",
     "note": "--bump"
+  },
+  {
+    "ts": "2026-12-18T08:37:39.107Z",
+    "appname": "kwinkvault",
+    "version": "1.2.12",
+    "platform": "all",
+    "fpk": "kwinkvault_1.2.12_all_20261218.fpk",
+    "commit": "a2b6611",
+    "note": "--bump"
   }
 ]

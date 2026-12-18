@@ -21,7 +21,7 @@ const { sendJson, sendError, readJsonBody, parseUrl, nowIso } = require("./http-
 const { sanitizeDeviceId } = require("./auth");
 const { checkUpdate } = require("./update-check");
 
-const APP_VERSION = "1.2.11";
+const APP_VERSION = "1.2.12";
 const BODY_LIMIT = 1024 * 1024; // 1MB
 
 function clientIp(req) {

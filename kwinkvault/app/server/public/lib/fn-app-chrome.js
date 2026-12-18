@@ -175,6 +175,8 @@
       fetch(apiUrl(cfg.versionApi), {
         credentials: 'same-origin',
         headers: { Accept: 'application/json' },
+        // 与「检查更新」保持一致：升级后徽章不能读浏览器缓存里的旧版本号
+        cache: 'no-store',
         signal: ctrl ? ctrl.signal : undefined,
       })
         .then(function (res) { return res.ok ? res.json() : null; })
@@ -195,6 +197,9 @@
     if (!mask) return;
     var node = mask;
     mask = null;
+    // 监听挂在 document 上，必须在「任何方式关闭」时都摘掉：
+    // 原来只在 Esc 分支摘，点 × / 点遮罩关闭后监听器会一直留在 document 上。
+    document.removeEventListener('keydown', onKeydown);
     if (node.parentNode) node.parentNode.removeChild(node);
   }
 
@@ -285,18 +290,19 @@
   }
 
   function onKeydown(e) {
-    if (e.key === 'Escape' && mask) {
-      document.removeEventListener('keydown', onKeydown);
-      closeModal();
-    }
+    if (e.key === 'Escape' && mask) closeModal();
   }
 
-  /** 新标签打开；被浏览器/iframe 拦截时返回 false，由调用方降级成弹窗 */
+  /**
+   * 新标签打开；抛异常（极少数沙箱环境）才返回 false，由调用方降级成弹窗。
+   * ⚠️ 不能靠返回值判断「是否被拦截」：带 noopener 时 window.open 规范上恒返回 null，
+   * 判断 win 真假只会永远得到 false。真正的兜底是「源码」按钮本身就带复制入口。
+   */
   function tryOpen(url) {
     if (!url) return false;
     try {
-      var win = window.open(url, '_blank', 'noopener,noreferrer');
-      return !!win || true; // 有些浏览器返回 null 但已开标签页，视为已处理
+      window.open(url, '_blank', 'noopener,noreferrer');
+      return true;
     } catch (e) {
       return false;
     }
