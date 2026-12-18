@@ -4,7 +4,7 @@
 
 **端到端加密的密码管理器 —— 主密码永不离开你的设备**
 
-`NAS 应用 v1.2.8` · `浏览器插件 v1.3.5` · `Docker 镜像 kwink/kwinkvault:1.2.8` · `零第三方依赖`
+`NAS 应用 v1.2.12` · `浏览器插件 v1.3.6` · `Docker 镜像 kwink/kwinkvault:1.2.8` · `零第三方依赖`
 
 一个服务端 + 一个浏览器插件，覆盖建库、自动填充、登录捕获与多端增量同步。  
 服务端只保存密文：没有标题、没有用户名、没有网址，解不开任何一条记录。
@@ -46,6 +46,7 @@
 
 | 版本 | 日期 | 变更要点 |
 |---|---|---|
+| 1.3.6 | 2026-12-18 | 插件端健壮性与安全收口（不改交互、不改文案）：① 页内面板（选择凭据 / 保存提示 / 解锁框）一律改为 closed Shadow DOM —— 原来只有解锁框是 closed，填充与搜索结果面板是 open，页面脚本可直接读 shadowRoot 枚举其它站点的标题与用户名，还能改写搜索框触发全库搜索后批量读取；② 同步改为串行执行：状态是整包「读-改-写」，alarm 与手动同步并发时会互相覆盖，可能丢掉刚入队、尚未提交的改动；③ 提交队列在「服务端返回成功但一个操作都没确认」时不再每 1 秒无限重试，连续 5 轮无进展即暂缓并记录错误；④ 弹窗动态码倒计时修正：先点一条再点另一条时，旧的复位定时器会把新倒计时清掉（表现为秒数卡住）；⑤ 后台消息增加来源校验，设备令牌不再下发给注入在每个 http(s) 页面上的 content script |
 | 1.3.5 | 2026-12-09 | 编辑器内可直接新建模板与分类（与 Web 端一致，定义加密后随保险库同步）；新增「接管浏览器密码管理器」—— 默认接管，用 `privacy.services.passwordSavingEnabled` 关掉浏览器自带的「保存密码？」提示（Chrome 38+ / Edge 79+ / Firefox 56+ 支持，Safari 不支持）；分发 zip 的唯一落点改为 `releases/`，`extension/dist/` 只留解包目录形态 |
 | 1.3.4 | 2026-12-08 | 支持套用字段模板与选择分类（配套服务端 1.2.7）；修复新建记录页表单布局异常 |
 | 1.3.3 | 2026-10-24 | 修复「保险库里没有当前网站的密码，登录后却不提示保存」的漏捕获：点击登录类按钮立即捕获、submit 与回车按实际所在表单取值、同一动作多路触发用签名去重 |
@@ -55,7 +56,7 @@
 
 > 插件各版本归档在 `releases/kwinkvault-{chrome,edge,firefox}-<版本>_<日期>.zip`；完整发版清单见 `releases/build-log.json` 与 Git tag。
 
-> 完整发版清单见 `releases/build-log.json` 与 Git tag；浏览器插件版本独立演进（当前 1.3.4）。
+> 完整发版清单见 `releases/build-log.json` 与 Git tag；浏览器插件版本独立演进（当前 1.3.6）。
 
 ---
 
@@ -158,7 +159,7 @@ node scripts/release.mjs --show-tokens                        # 查看状态（�
 | 插件连接     | 容器 `39231` 端口，Bearer 设备令牌                                                      | 同一端口，Bearer 设备令牌                             |
 | 身份来源     | `VAULT_ADMIN_PASSWORD` 管理口令 → HttpOnly 会话                                      | 统一网关注入的 `X-Trim-Userid`（按 NAS 用户隔离）          |
 | 数据落点     | 卷 `/data`（纯密文）                                                                 | `/var/apps/kwinkvault/var/data`（升级保留）        |
-| 交付物      | Docker Hub 镜像 `kwink/kwinkvault:1.2.8`，或源码 `Dockerfile` + `docker-compose.yml` | `releases/kwinkvault_1.2.8_all_20261209.fpk` |
+| 交付物      | Docker Hub 镜像 `kwink/kwinkvault:1.2.8`，或源码 `Dockerfile` + `docker-compose.yml` | `releases/kwinkvault_1.2.12_all_20261218.fpk` |
 
 > [!CAUTION]  
 > **两种形态只能选其一，不能同时部署、不能互为备份、不能混用。**  
@@ -249,7 +250,7 @@ docker compose -f docker-compose.hub.yml up -d
 
 **fnOS**
 
-从 `releases/` 取 `kwinkvault_1.2.8_all_20261209.fpk` → 应用中心「手动安装」→ 桌面打开 → 创建保险库 → 保存恢复码。
+从 `releases/` 取 `kwinkvault_1.2.12_all_20261218.fpk` → 应用中心「手动安装」→ 桌面打开 → 创建保险库 → 保存恢复码。
 
 两种形态后续都走同一套：[安装插件并配对](#pair) → [日常使用](#usage)。
 
@@ -464,7 +465,7 @@ server {
 > 安装前确认这台 NAS 上**没有运行 KwinkVault 的 Docker 容器**：两种形态只选其一，见[为什么不能兼用](#exclusive)。  
 > 已用 Docker 的请先在原容器导出明文 CSV，卸载/停用后再按本章安装。
 
-1. 取包：`releases/kwinkvault_1.2.8_all_20261209.fpk`（版本化归档，只新增不覆盖）
+1. 取包：`releases/kwinkvault_1.2.12_all_20261218.fpk`（版本化归档，只新增不覆盖）
 2. fnOS 应用中心 → **手动安装** → 选择该 fpk
 3. 桌面打开「KwinkVault 密码管理器」→ 设置主密码 → **离线保存恢复码**
 4. 插件配对见下一节；配对串里的地址是 `http://<NAS-IP>:39231`（设备直连端口），**应用路径留空**
@@ -481,13 +482,13 @@ server {
 
 ### 5.1 安装
 
-三端 zip 的唯一落点是 `releases/`（版本 `1.3.5` 归档：`kwinkvault-{chrome,edge,firefox}-1.3.5_20261209.zip`）；也可自行 `cd extension && node build.js` 构建 —— 产物同样直接归档到 `releases/`，`extension/dist/` 下只留解包目录形态（本地「加载已解压」调试用）。
+三端 zip 的唯一落点是 `releases/`（版本 `1.3.6` 归档：`kwinkvault-{chrome,edge,firefox}-1.3.6_20261218.zip`）；也可自行 `cd extension && node build.js` 构建 —— 产物同样直接归档到 `releases/`，`extension/dist/` 下只留解包目录形态（本地「加载已解压」调试用）。
 
 | 浏览器     | 本地加载                                                            | 商店包（`releases/` 归档）                     |
 | ------- | --------------------------------------------------------------- | --------------------------------------- |
-| Chrome  | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.5_20261209.zip`  |
-| Edge    | `edge://extensions` → 开发人员模式 → 加载解压缩                            | `kwinkvault-edge-1.3.5_20261209.zip`    |
-| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入                  | `kwinkvault-firefox-1.3.5_20261209.zip` |
+| Chrome  | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.6_20261218.zip`  |
+| Edge    | `edge://extensions` → 开发人员模式 → 加载解压缩                            | `kwinkvault-edge-1.3.6_20261218.zip`    |
+| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入                  | `kwinkvault-firefox-1.3.6_20261218.zip` |
 
 ### 5.2 一键配对（推荐）
 
@@ -814,7 +815,7 @@ node tools/build-fpk.js
 ### 10.4 版本与产物规则
 
 - 每次 `node tools/build-fpk.js` 自动递增 `manifest.version`（默认 patch），同步更新 `lib/api.js` 的 `APP_VERSION`；版本号与 Git tag 强绑定，已存在的 tag 直接拒绝复用
-- **NAS 应用版本（当前 1.2.8）与插件版本（当前 1.3.5）独立演进**，允许不同
+- **NAS 应用版本（当前 1.2.12）与插件版本（当前 1.3.5）独立演进**，允许不同
 - 所有 `.fpk` / 插件 zip 只落 `releases/`，命名 `<appname>_<version>_<platform>_<日期>.fpk`，**只新增不覆盖**
 - 插件 zip 由 `extension/build.js` 自动归档，命名 `kwinkvault-<target>_<version>_<日期>.zip`；同一天重复构建时按**载荷内容哈希**判重，内容一致则复用既有包，不产生 `_1` / `_2` 重复品（zip 内嵌构建时间戳，字节级 md5 每次都变，不可用于判重）
 - `node tools/verify-extension-zip.mjs` 校验三端 zip：结构、manifest 版本、关键文件、新功能标记，并与 `releases/` 归档做逐字节载荷比对
@@ -834,7 +835,7 @@ node tools/build-fpk.js
 | 开发文档同步（2026-12-09） | README 补独立「更新说明」章节（原先仅在第十章放指路块，不满足铁律 0-D「主文档须有一节独立更新说明且位置靠前」）；六份文档的更新说明标题统一为「更新说明」；按 `releases/build-log.json` 实物比对纠正 1.2.0/1.2.1 日期（原写 10-02 / 10-18，实为 10-16 / 10-19）与 1.2.5 条目（原记成插件归档，实为纯版本递增 —— 解包对比 1.2.4 与 1.2.5 的 fpk，应用层仅 `api.js` 的 `APP_VERSION` 一行不同）；`manifest` 的 `changelog` 补齐 1.2.5/1.2.6/1.2.7 三条，与文档一致；README / 开发说明文档 / build-log 三处版本与日期经脚本校验完全一致；全部 8 份 Markdown 的表格结构与相对链接经脚本校验 0 问题 |
 | 导入指引断言 | `tools/test-import-guide.mjs` 37 条断言全部通过：覆盖 Bitwarden / Chrome 表头识别、列名大小写与分隔符等价、folder 不映射分类、favorite 与 fields 不导入、非登录条目降级规则、多网址仅取首个、全空行与文件夹占位行的跳过计数、错误文案 |
 | 插件端 E2E（1.3.5） | `node tools/test-extension-popup.mjs` 29 通过 / 0 失败：真实 Chromium 加载 `extension/dist/chrome` 后实测 —— `privacy.services.passwordSavingEnabled` 读写闭环（关掉后读回 false、可复位回 true、`levelOfControl=controlled_by_this_extension`）；设置页接管开关默认勾选、切换会发 `SET_TAKEOVER` 并有反馈；编辑器内「＋ 新建模板」「＋ 新建分类」就地展开且编辑器不消失；分类/模板经 `SAVE_EXTRAS` 落库后自动选中、自动套用；字段为空时给出明确报错且不写入；编辑已有记录时字段名按该记录预填（实测 `["绑定手机","备用邮箱"]`）；无 JS 运行时错误 |
-| 插件发布包（1.3.5） | `node tools/verify-extension-zip.mjs` 全项通过：三端 zip 各 18 个条目、manifest 版本 1.3.4、`manifest.json` 位于根目录、模板套用与分类与 extras 标记齐全、布局修复样式在位；`releases/` 三份归档与 `extension/dist/` 目录逐字节载荷比对一致 |
+| 插件发布包（1.3.5） | `node tools/verify-extension-zip.mjs` 全项通过：三端 zip 各 18 个条目、manifest 版本 1.3.5、`manifest.json` 位于根目录、模板套用与分类与 extras 标记齐全、布局修复样式在位；`releases/` 三份归档与 `extension/dist/` 目录逐字节载荷比对一致 |
 | Docker 镜像构建 | 成功：实测拉取官方 `node:22-alpine` 并完成构建，产物 `linux/amd64`、非 root、OCI 元数据齐全；构建上下文 156.39kB |
 | 官方镜像发布（1.2.8） | `kwink/kwinkvault:1.2.8` 与 `:latest` 已推送 Docker Hub 公开仓库，两者 digest 同为 `sha256:67755d243a9f1c3350b1f1981e95ee08fa48cdd68f64c9c33d3db12f8227263f`；删掉本地镜像后**匿名实拉成功**、digest 一致；容器 `Up (healthy)`、`/api/health` 返回 `v1.2.8`；镜像内 `app.js` 实测含编辑器内新建模板/分类入口 |
 | 官方镜像发布（1.2.7） | `kwink/kwinkvault:1.2.7` 与 `:latest` 已推送 Docker Hub 公开仓库，两者 digest 同为 `sha256:ac307a874026909735dd13dbc9eaacdba69716892144285c610ccfa0d2786b11`；版本由 `kwinkvault/manifest` 读取，未手写 |

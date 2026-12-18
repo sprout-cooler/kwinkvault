@@ -49,6 +49,20 @@ function senderTabId(sender) {
   return sender && sender.tab && typeof sender.tab.id === "number" ? sender.tab.id : null;
 }
 
+/**
+ * 消息是否来自本扩展自己的页面（popup / options）。
+ * content script 注入在每一个 http(s) 页面上，它的 sender.url 是页面地址；
+ * 只有扩展页面（chrome-extension:// / moz-extension://）才会命中这个前缀。
+ */
+function isExtensionPageSender(sender) {
+  try {
+    const base = String(ExtApi.raw.runtime.getURL ? ExtApi.raw.runtime.getURL("") : "");
+    return !!(sender && base && String(sender.url || "").startsWith(base));
+  } catch (e) {
+    return false;
+  }
+}
+
 async function setPendingSave(rec) {
   try {
     await sessionStore.set({ [PENDING_SAVE_KEY]: rec });
@@ -276,6 +290,11 @@ const brandMigration = (async () => {
 
 async function handleMessage(msg, sender) {
   if (!msg || typeof msg.type !== "string") return { error: "BAD_MESSAGE" };
+  // 纵深防御（1.3.6）：只接受本扩展自己上下文的消息。页面 JS 本身无法直达
+  // runtime.onMessage（manifest 未声明 externally_connectable / onMessageExternal），
+  // 这里再显式挡一道，避免将来加了外部通道后所有 handlers 一起暴露。
+  const selfId = ExtApi.raw.runtime && ExtApi.raw.runtime.id;
+  if (selfId && sender && sender.id && sender.id !== selfId) return { error: "BAD_SENDER" };
   await brandMigration; // 任何消息处理前先完成旧键搬迁，避免读到空状态
   const s = await VaultStore.readState();
 
@@ -298,7 +317,9 @@ async function handleMessage(msg, sender) {
           appPath: s.config.appPath,
           gatewayBase: s.config.gatewayBase,
           deviceName: s.config.deviceName,
-          token: s.config.token,
+          // 设备令牌只回给扩展自己的页面（1.3.6）：content script 注入在每一个
+          // http(s) 页面上，它一处都用不到令牌，没必要把凭证下发到页面侧上下文。
+          token: isExtensionPageSender(sender) ? s.config.token : "",
           rememberKey: s.config.rememberKey,
           syncIntervalMinutes: s.config.syncIntervalMinutes,
           autoFillEnabled: s.config.autoFillEnabled,

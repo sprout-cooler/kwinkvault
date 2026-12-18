@@ -303,8 +303,11 @@
     panelMode = mode;
     const host = ensureHost();
     panelGen += 1;
-    // 解锁框里要输入主密码：closed 模式让页面脚本拿不到 shadowRoot，读不到输入内容
-    const shadow = host.attachShadow({ mode: mode === "unlock" ? "closed" : "open" });
+    // 所有面板一律 closed（1.3.6）：open 模式下页面脚本可以直接拿 host.shadowRoot
+    // 枚举面板内容 —— 不只是解锁框里的主密码，填充/搜索结果里的其它站点标题与用户名
+    // 也一起暴露；页面还能改写 .search 的 value 并派发 input 触发全库搜索后批量读取。
+    // panelShadow 已单独持有引用，面板内部一切操作都走该引用，closed 不影响功能。
+    const shadow = host.attachShadow({ mode: "closed" });
     panelShadow = shadow;
 
     const css = `

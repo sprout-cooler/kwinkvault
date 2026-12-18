@@ -13,6 +13,9 @@ const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&
 
 let S = null;
 let totpTimer = null;
+// 到期复位按钮文案的定时器（1.3.6）：必须单独持有，否则旧的复位定时器会把
+// 新点开的动态码倒计时一起 clearInterval 掉，表现为第二个按钮的秒数卡住不动。
+let totpStopTimer = null;
 
 async function send(msg) {
   try {
@@ -168,6 +171,9 @@ function renderVault(st, pending) {
 
   async function draw() {
     if (totpTimer) clearInterval(totpTimer); // 列表重绘时停掉上一个倒计时，避免定时器泄漏
+    if (totpStopTimer) clearTimeout(totpStopTimer);
+    totpTimer = null;
+    totpStopTimer = null;
     // pageUrl：后台按「同注册域」给本站条目置顶（1.2.9），没有就退化为普通排序
     const r = await send({ type: "SEARCH", query: q.value, category: catSel.value, pageUrl: PAGE_URL });
     list.innerHTML = "";
@@ -296,10 +302,12 @@ async function copyTotp(btn, secret) {
   const tick = () => (btn.textContent = `${code} · ${remain()}s`);
   tick();
   if (totpTimer) clearInterval(totpTimer);
+  if (totpStopTimer) clearTimeout(totpStopTimer);
   totpTimer = setInterval(tick, 1000);
-  setTimeout(() => {
+  totpStopTimer = setTimeout(() => {
     if (totpTimer) clearInterval(totpTimer);
     totpTimer = null;
+    totpStopTimer = null;
     btn.textContent = "动态码";
   }, (remain() + 1) * 1000);
 }

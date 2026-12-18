@@ -107,6 +107,10 @@
       const s = { ...state };
       let pushed = 0;
       let attempt = 0;
+      // 连续「请求成功、但服务端一个 op 都没确认」的轮数（1.3.6）。
+      // 原实现每轮成功都 attempt = 0 重置退避，一旦服务端稳定返回 200 却不带 applied，
+      // 循环条件永远成立 → 每 1s 打一次请求，永不退出（既不停也不报错）。
+      let stalls = 0;
 
       while (s.pending.length && attempt < BACKOFF_MS.length) {
         try {
@@ -124,9 +128,15 @@
               stillPending.push(op); // 服务端未确认，保留
             }
           }
+          if (stillPending.length >= s.pending.length) stalls++;
+          else stalls = 0;
           s.pending = stillPending;
           attempt = 0; // 成功一批就重置退避
           if (!s.pending.length) break;
+          if (stalls >= BACKOFF_MS.length) {
+            await VaultStore.writeState({ pending: s.pending, lastError: "提交未被服务端确认，已暂缓重试" });
+            return { pushed, deferred: true };
+          }
           await new Promise((res) => setTimeout(res, BACKOFF_MS[attempt++]));
         } catch (e) {
           if (e.status && e.status >= 400 && e.status < 500 && e.status !== 429) {
@@ -201,8 +211,30 @@
       return "server-won";
     },
 
-    /** 完整一轮同步 */
-    async syncOnce(reason) {
+    /**
+     * 完整一轮同步（串行化入口，1.3.6）。
+     *
+     * 缺陷背景：整个状态是「读整包 → 改 → 写整包」的模型（VaultStore.writeState），
+     * 而同步入口有 6 处以上（alarm、手动 ⟳、解锁、配置变更、每次 upsert/delete），
+     * 两轮并发时后写者会用自己那份快照覆盖先写者 —— 典型后果是 pending 里刚入队的
+     * op 被覆盖掉（改动看似保存成功、实际永不提交），或 pull 到的 items 被旧快照冲掉。
+     * 这里用一条 promise 链把整轮同步串起来，前后不交叉。
+     */
+    syncOnce(reason) {
+      const run = this._chain.then(
+        () => this._syncOnce(reason),
+        () => this._syncOnce(reason),
+      );
+      this._chain = run.then(
+        () => {},
+        () => {},
+      );
+      return run;
+    },
+
+    _chain: Promise.resolve(),
+
+    async _syncOnce(reason) {
       const state = await VaultStore.readState();
       if (!state.config.token || !state.vaultMeta) return { skipped: "not-configured" };
 
