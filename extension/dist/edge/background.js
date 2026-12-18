@@ -226,8 +226,30 @@ async function syncTakeoverState() {
   return { enabled: want, applied: r.ok, reason: r.reason || "", message: r.message || "" };
 }
 
+/**
+ * 「不记住保险库密钥」的落盘收敛（1.3.7）。
+ *
+ * 背景：rememberKey=false 时解锁不写 vaultKeyB64，但解密后的明文（plain）与
+ * 模板/分类明文仍会被写进 storage.local，且只在用户手动「锁定」时才清。
+ * 浏览器重启后这些明文会长期留在磁盘上，与「每次用主密码解锁」的语义相反。
+ * 因此启动/升级时若配置为该模式且当前没有可用密钥，就按锁定处理（清 plain 与 extras）。
+ * 需要的用户可感知变化：设置页「记录数」由 N 变 0，与手动锁定后的表现一致。
+ */
+async function enforceRememberKeyPolicy(s) {
+  const st = s || (await VaultStore.readState());
+  if (st.config.rememberKey !== false) return false;
+  if (st.vaultKeyB64 || VaultStore.sessionKeyB64()) return false; // 本次会话仍持有密钥
+  const hasPlain =
+    Object.keys(st.plain || {}).length ||
+    (st.extras && ((st.extras.templates || []).length || (st.extras.categories || []).length));
+  if (!hasPlain) return false;
+  await VaultStore.lock();
+  return true;
+}
+
 ExtApi.runtime.onInstalled.addListener(async (details) => {
   const s = await VaultStore.readState();
+  await enforceRememberKeyPolicy(s); // 升级/安装时先按配置清掉不该长期留存的明文
   if (!s.config.deviceId) {
     await VaultStore.patchConfig({
       deviceId: "ext-" + crypto.randomUUID().replace(/-/g, "").slice(0, 16),
@@ -243,6 +265,7 @@ ExtApi.runtime.onInstalled.addListener(async (details) => {
 ExtApi.runtime.onStartup.addListener(async () => {
   await clearPendingSave(); // storage.local 兜底路径的残留清理（session 存储重启即空）
   const s = await VaultStore.readState();
+  await enforceRememberKeyPolicy(s); // 「不记住密钥」模式：重启后不留明文在磁盘上
   await setupAlarm(s.config.syncIntervalMinutes);
   await syncTakeoverState();
 });

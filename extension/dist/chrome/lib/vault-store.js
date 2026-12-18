@@ -20,6 +20,16 @@
 (function () {
   const KEY_STATE = "kwinkvault.state";
 
+  /**
+   * 「不记住保险库密钥」模式的会话内密钥（1.3.7）。
+   *
+   * 该模式下密钥不得落盘（这正是开关的语义），但必须留在 service worker 内存里，
+   * 否则 isUnlocked()/restoreKeys() 一律判为未解锁 —— 用户输完主密码又被弹回锁定页，
+   * 陷入死循环（1.3.6 及更早：unlockWithPassword 直接写 vaultKeyB64=null 即如此）。
+   * SW 被回收 = 本次会话结束，符合「每次用主密码解锁」的预期。
+   */
+  let memVaultKeyB64 = null;
+
   const DEFAULT_CONFIG = {
     nasOrigin: "",
     // 空 = 设备直连端口（http://NAS-IP:39231，API 在根路径）；
@@ -163,6 +173,7 @@
 
     async clearVaultData(keepConfig) {
       const s = await this.readState();
+      memVaultKeyB64 = null;
       await this.writeState({
         vaultKeyB64: null,
         vaultMeta: null,
@@ -181,17 +192,25 @@
 
     async lock() {
       const s = await this.readState();
+      memVaultKeyB64 = null;
       await this.writeState({ vaultKeyB64: null, plain: {}, extras: { templates: [], categories: [] } });
       return s;
     },
 
     isUnlocked(s) {
-      return !!(s && s.vaultKeyB64 && s.vaultMeta);
+      return !!(s && s.vaultMeta && (s.vaultKeyB64 || memVaultKeyB64));
+    },
+
+    /** 当前会话内的内存密钥（rememberKey=false 时唯一可用来源；没有则为 null） */
+    sessionKeyB64() {
+      return memVaultKeyB64;
     },
 
     /** 用缓存的 vaultKey 恢复工作密钥 */
     async restoreKeys(s) {
-      const { vaultKeyCrypto, hashKey } = await VaultCrypto.restoreFromVaultKeyB64(s.vaultKeyB64);
+      const b64 = (s && s.vaultKeyB64) || memVaultKeyB64;
+      if (!b64) throw new Error("保险库未解锁");
+      const { vaultKeyCrypto, hashKey } = await VaultCrypto.restoreFromVaultKeyB64(b64);
       return { vaultKeyCrypto, hashKey };
     },
 
@@ -205,7 +224,14 @@
         meta.verifier,
       );
       const vaultKeyB64 = await VaultCrypto.exportKeyB64(vaultKeyCrypto);
-      await this.writeState({ vaultKeyB64: s.config.rememberKey === false ? null : vaultKeyB64 });
+      if (s.config.rememberKey === false) {
+        // 不落盘：只放内存供本次会话使用（见文件顶部注释）
+        memVaultKeyB64 = vaultKeyB64;
+        await this.writeState({ vaultKeyB64: null });
+      } else {
+        memVaultKeyB64 = null;
+        await this.writeState({ vaultKeyB64 });
+      }
       return { vaultKeyCrypto, hashKey, vaultKeyB64 };
     },
 

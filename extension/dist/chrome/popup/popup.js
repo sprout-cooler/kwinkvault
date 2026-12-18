@@ -177,6 +177,14 @@ function renderVault(st, pending) {
     // pageUrl：后台按「同注册域」给本站条目置顶（1.2.9），没有就退化为普通排序
     const r = await send({ type: "SEARCH", query: q.value, category: catSel.value, pageUrl: PAGE_URL });
     list.innerHTML = "";
+    // 失败与「真的没有记录」必须区分（1.3.7）：原先不看 r.error，后台报错（令牌失效、
+    // 消息通道断开等）会直接落进空态分支，显示成「保险库还是空的」，容易让人以为数据丢了。
+    if (!r || r.error) {
+      list.innerHTML = `<p class="err center">读取失败：${esc((r && r.error) || "无法连接插件后台")}</p>`;
+      $("#meta").textContent = "—";
+      lastResults = [];
+      return;
+    }
     // 本站置顶 → 同端口更靠前 → 收藏置顶（后台已按此排序；这里稳定重排兼容
     // pageUrl 拿不到的情况）
     lastResults = (r.items || [])

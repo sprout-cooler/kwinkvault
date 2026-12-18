@@ -4,7 +4,7 @@
 
 **端到端加密的密码管理器 —— 主密码永不离开你的设备**
 
-`NAS 应用 v1.2.12` · `浏览器插件 v1.3.6` · `Docker 镜像 kwink/kwinkvault:1.2.8` · `零第三方依赖`
+`NAS 应用 v1.2.13` · `浏览器插件 v1.3.7` · `Docker 镜像 kwink/kwinkvault:1.2.8` · `零第三方依赖`
 
 一个服务端 + 一个浏览器插件，覆盖建库、自动填充、登录捕获与多端增量同步。  
 服务端只保存密文：没有标题、没有用户名、没有网址，解不开任何一条记录。
@@ -28,6 +28,7 @@
 
 | 版本 | 日期 | 变更要点 | 配套插件 |
 |---|---|---|---|
+| 1.2.13 | 2026-12-18 | 仅版本号递增（NAS 端代码与 1.2.12 一致，无功能改动）：本版把**浏览器插件 1.3.7** 与 fpk 一起发到三平台发行版 —— 上一版 v1.2.12 附件里的插件包仍是 1.3.5（那次只改了应用侧检查更新），插件侧的 7 项修复集中在本版配套包里，详见下方「浏览器插件」表 1.3.7 行 | 1.3.7 |
 | 1.2.12 | 2026-12-18 | 检查更新与共享胶囊的健壮性收口（不改版式、不改接口契约）：① 后端在更新源**响应体中途断连**时立即降级提示 —— 原来只监听了 `req` 的 error，`res` 的错误没人接，Promise 永不 settle（实测 3.5s 仍未返回，前端只能空转到自己 12s 超时）；② 响应体加 512 KiB 上限（实测现网发行版接口响应 2820 字节），异常大响应不再无上限缓冲；③ 版本号比较修正：`normalize()` 改为先 trim 再去 `v` 前缀（原来反着来，带空白的 tag 会被当成 0.x，且 `latest` 回给前端会变成 `vv1.2.3`）；④ 共享脚本：点 × 或点遮罩关闭弹窗后不再残留 document 级键盘监听，版本徽章请求加 `cache: 'no-store'` 不再显示升级前的旧版本号；⑤ 单测 7 → 13 条（补响应中断、超上限、非 JSON、版本比较边界）。 | — |
 | 1.2.11 | 2026-12-13 | 为 /api/update-check 补 404 / 超时 / 无版本号三条负向单测，断言"降级返回而不是抛错" |
 | 1.2.10 | 2026-12-12 | 新增「检查更新」与统一应用胶囊：顶栏版本号改为标题旁的带边框徽章（由公共脚本 `lib/fn-app-chrome.js` 读 `/api/health` 填充），右下角改为同一个胶囊里放「源码 / 检查更新」两个按钮，页内原先重复的内联仓库徽标与弹窗整段删除（改为整份引用 `_shared/fn-app-chrome.js` 的副本）；后端新增 `GET /api/update-check`，由服务端代取 Gitee `releases/latest`（公开仓库免 token，超时 6 秒，版本比较只看数字段），取不到更新源时仍返回 HTTP 200 + `ok:false`，前端降级为「请到应用中心更新」而不是报错白屏；应用内不做直接安装，只引导到飞牛应用中心并给出发行版地址与复制入口 | 1.3.5 |
@@ -46,7 +47,7 @@
 
 | 版本 | 日期 | 变更要点 |
 |---|---|---|
-| 1.3.6 | 2026-12-18 | 插件端健壮性与安全收口（不改交互、不改文案）：① 页内面板（选择凭据 / 保存提示 / 解锁框）一律改为 closed Shadow DOM —— 原来只有解锁框是 closed，填充与搜索结果面板是 open，页面脚本可直接读 shadowRoot 枚举其它站点的标题与用户名，还能改写搜索框触发全库搜索后批量读取；② 同步改为串行执行：状态是整包「读-改-写」，alarm 与手动同步并发时会互相覆盖，可能丢掉刚入队、尚未提交的改动；③ 提交队列在「服务端返回成功但一个操作都没确认」时不再每 1 秒无限重试，连续 5 轮无进展即暂缓并记录错误；④ 弹窗动态码倒计时修正：先点一条再点另一条时，旧的复位定时器会把新倒计时清掉（表现为秒数卡住）；⑤ 后台消息增加来源校验，设备令牌不再下发给注入在每个 http(s) 页面上的 content script |
+| 1.3.7 | 2026-12-18 | 插件端健壮性与安全收口：① 页内面板（选择凭据 / 保存提示 / 解锁框）一律改为 closed Shadow DOM —— 原来只有解锁框是 closed，填充与搜索结果面板是 open，页面脚本可直接读 shadowRoot 枚举其它站点的标题与用户名，还能改写搜索框触发全库搜索后批量读取；② 同步改为串行执行：状态是整包「读-改-写」，alarm 与手动同步并发时会互相覆盖，可能丢掉刚入队、尚未提交的改动；③ 提交队列在「服务端返回成功但一个操作都没确认」时不再每 1 秒无限重试，连续 5 轮无进展即暂缓并记录错误；④ 弹窗动态码倒计时修正：先点一条再点另一条时，旧的复位定时器会把新倒计时清掉（表现为秒数卡住）；⑤ 后台消息增加来源校验，设备令牌不再下发给注入在每个 http(s) 页面上的 content script；⑥ 修好「不记住保险库密钥」模式：密钥只留本次会话内存（原实现解锁后仍判为已锁定，输完主密码又被弹回锁定页），并且浏览器重启/扩展升级时若该模式已无密钥，就按锁定处理清掉本地明文，不再长期滞留磁盘（设置页「记录数」此时显示 0，与手动锁定一致）；⑦ 列表读取失败不再显示成「保险库还是空的」，改为明确的「读取失败：原因」 |
 | 1.3.5 | 2026-12-09 | 编辑器内可直接新建模板与分类（与 Web 端一致，定义加密后随保险库同步）；新增「接管浏览器密码管理器」—— 默认接管，用 `privacy.services.passwordSavingEnabled` 关掉浏览器自带的「保存密码？」提示（Chrome 38+ / Edge 79+ / Firefox 56+ 支持，Safari 不支持）；分发 zip 的唯一落点改为 `releases/`，`extension/dist/` 只留解包目录形态 |
 | 1.3.4 | 2026-12-08 | 支持套用字段模板与选择分类（配套服务端 1.2.7）；修复新建记录页表单布局异常 |
 | 1.3.3 | 2026-10-24 | 修复「保险库里没有当前网站的密码，登录后却不提示保存」的漏捕获：点击登录类按钮立即捕获、submit 与回车按实际所在表单取值、同一动作多路触发用签名去重 |
@@ -56,7 +57,7 @@
 
 > 插件各版本归档在 `releases/kwinkvault-{chrome,edge,firefox}-<版本>_<日期>.zip`；完整发版清单见 `releases/build-log.json` 与 Git tag。
 
-> 完整发版清单见 `releases/build-log.json` 与 Git tag；浏览器插件版本独立演进（当前 1.3.6）。
+> 完整发版清单见 `releases/build-log.json` 与 Git tag；浏览器插件版本独立演进（当前 1.3.7）。
 
 ---
 
@@ -159,7 +160,7 @@ node scripts/release.mjs --show-tokens                        # 查看状态（�
 | 插件连接     | 容器 `39231` 端口，Bearer 设备令牌                                                      | 同一端口，Bearer 设备令牌                             |
 | 身份来源     | `VAULT_ADMIN_PASSWORD` 管理口令 → HttpOnly 会话                                      | 统一网关注入的 `X-Trim-Userid`（按 NAS 用户隔离）          |
 | 数据落点     | 卷 `/data`（纯密文）                                                                 | `/var/apps/kwinkvault/var/data`（升级保留）        |
-| 交付物      | Docker Hub 镜像 `kwink/kwinkvault:1.2.8`，或源码 `Dockerfile` + `docker-compose.yml` | `releases/kwinkvault_1.2.12_all_20261218.fpk` |
+| 交付物      | Docker Hub 镜像 `kwink/kwinkvault:1.2.8`，或源码 `Dockerfile` + `docker-compose.yml` | `releases/kwinkvault_1.2.13_all_20261218.fpk` |
 
 > [!CAUTION]  
 > **两种形态只能选其一，不能同时部署、不能互为备份、不能混用。**  
@@ -250,7 +251,7 @@ docker compose -f docker-compose.hub.yml up -d
 
 **fnOS**
 
-从 `releases/` 取 `kwinkvault_1.2.12_all_20261218.fpk` → 应用中心「手动安装」→ 桌面打开 → 创建保险库 → 保存恢复码。
+从 `releases/` 取 `kwinkvault_1.2.13_all_20261218.fpk` → 应用中心「手动安装」→ 桌面打开 → 创建保险库 → 保存恢复码。
 
 两种形态后续都走同一套：[安装插件并配对](#pair) → [日常使用](#usage)。
 
@@ -465,7 +466,7 @@ server {
 > 安装前确认这台 NAS 上**没有运行 KwinkVault 的 Docker 容器**：两种形态只选其一，见[为什么不能兼用](#exclusive)。  
 > 已用 Docker 的请先在原容器导出明文 CSV，卸载/停用后再按本章安装。
 
-1. 取包：`releases/kwinkvault_1.2.12_all_20261218.fpk`（版本化归档，只新增不覆盖）
+1. 取包：`releases/kwinkvault_1.2.13_all_20261218.fpk`（版本化归档，只新增不覆盖）
 2. fnOS 应用中心 → **手动安装** → 选择该 fpk
 3. 桌面打开「KwinkVault 密码管理器」→ 设置主密码 → **离线保存恢复码**
 4. 插件配对见下一节；配对串里的地址是 `http://<NAS-IP>:39231`（设备直连端口），**应用路径留空**
@@ -482,13 +483,13 @@ server {
 
 ### 5.1 安装
 
-三端 zip 的唯一落点是 `releases/`（版本 `1.3.6` 归档：`kwinkvault-{chrome,edge,firefox}-1.3.6_20261218.zip`）；也可自行 `cd extension && node build.js` 构建 —— 产物同样直接归档到 `releases/`，`extension/dist/` 下只留解包目录形态（本地「加载已解压」调试用）。
+三端 zip 的唯一落点是 `releases/`（版本 `1.3.7` 归档：`kwinkvault-{chrome,edge,firefox}-1.3.7_20261218.zip`）；也可自行 `cd extension && node build.js` 构建 —— 产物同样直接归档到 `releases/`，`extension/dist/` 下只留解包目录形态（本地「加载已解压」调试用）。
 
 | 浏览器     | 本地加载                                                            | 商店包（`releases/` 归档）                     |
 | ------- | --------------------------------------------------------------- | --------------------------------------- |
-| Chrome  | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.6_20261218.zip`  |
-| Edge    | `edge://extensions` → 开发人员模式 → 加载解压缩                            | `kwinkvault-edge-1.3.6_20261218.zip`    |
-| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入                  | `kwinkvault-firefox-1.3.6_20261218.zip` |
+| Chrome  | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.7_20261218.zip`  |
+| Edge    | `edge://extensions` → 开发人员模式 → 加载解压缩                            | `kwinkvault-edge-1.3.7_20261218.zip`    |
+| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入                  | `kwinkvault-firefox-1.3.7_20261218.zip` |
 
 ### 5.2 一键配对（推荐）
 
@@ -815,7 +816,7 @@ node tools/build-fpk.js
 ### 10.4 版本与产物规则
 
 - 每次 `node tools/build-fpk.js` 自动递增 `manifest.version`（默认 patch），同步更新 `lib/api.js` 的 `APP_VERSION`；版本号与 Git tag 强绑定，已存在的 tag 直接拒绝复用
-- **NAS 应用版本（当前 1.2.12）与插件版本（当前 1.3.5）独立演进**，允许不同
+- **NAS 应用版本（当前 1.2.13）与插件版本（当前 1.3.7）独立演进**，允许不同
 - 所有 `.fpk` / 插件 zip 只落 `releases/`，命名 `<appname>_<version>_<platform>_<日期>.fpk`，**只新增不覆盖**
 - 插件 zip 由 `extension/build.js` 自动归档，命名 `kwinkvault-<target>_<version>_<日期>.zip`；同一天重复构建时按**载荷内容哈希**判重，内容一致则复用既有包，不产生 `_1` / `_2` 重复品（zip 内嵌构建时间戳，字节级 md5 每次都变，不可用于判重）
 - `node tools/verify-extension-zip.mjs` 校验三端 zip：结构、manifest 版本、关键文件、新功能标记，并与 `releases/` 归档做逐字节载荷比对

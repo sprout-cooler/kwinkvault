@@ -239,7 +239,7 @@
       if (!state.config.token || !state.vaultMeta) return { skipped: "not-configured" };
 
       let keys;
-      if (state.vaultKeyB64) {
+      if (state.vaultKeyB64 || VaultStore.sessionKeyB64()) {
         keys = await VaultStore.restoreKeys(state);
       } else {
         // 未解锁：只能推送不依赖明文的队列（实际上必须解密才能裁决冲突，所以跳过）
