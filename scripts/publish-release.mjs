@@ -607,7 +607,20 @@ async function ensureTagOnPlatform(platKey, plat, repo, tag, repoRoot, dryRun) {
         encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
       });
       hasTag = Boolean(out && out.trim());
-    } catch { /* 查不到就当作没有 */ }
+    } catch {
+      /*
+       * 令牌 URL 探测失败不等于「远端没有 tag」：Gitee 要求 `<用户名>:<令牌>`，
+       * 用 `x-access-token:<令牌>` 会直接 403（实测报 "The token username invalid"），
+       * 于是把「已存在的 tag」误判成缺失，再拿同一套凭证去补推也必然 403，
+       * 整个平台发布就被判失败。这里回退到项目已配置的 SSH 远端（同名 remote）再探一次。
+       */
+      try {
+        const out2 = execFileSync("git", ["-C", repoRoot, "ls-remote", platKey, `refs/tags/${tag}`], {
+          encoding: "utf8", stdio: ["ignore", "pipe", "ignore"],
+        });
+        hasTag = Boolean(out2 && out2.trim());
+      } catch { /* 仍然查不到才当作没有 */ }
+    }
   }
 
   if (hasTag) return { ok: true, alreadyThere: true };
