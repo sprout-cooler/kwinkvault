@@ -42,6 +42,8 @@ function parseArgs(argv) {
     dryRun: false,
     strict: false,
     assets: null,
+    name: null,
+    body: null,
     repoRoot: null,
     skipTagPush: false,
   };
@@ -56,6 +58,8 @@ function parseArgs(argv) {
       case "--tag": args.tag = next(); break;
       case "--platform": args.platform = next(); break;
       case "--assets": args.assets = next().split(",").map((s) => s.trim()).filter(Boolean); break;
+      case "--name": args.name = next(); break;
+      case "--body": args.body = next(); break;
       case "--repo-root": args.repoRoot = next(); break;
       case "--dry-run": args.dryRun = true; break;
       case "--strict": args.strict = true; break;
@@ -74,6 +78,8 @@ publish-release.mjs —— 发行版自动发布
   --tag <tag>       发行版 tag（默认由 manifest version 推算为 v<version>）
   --platform <p>    all | github | gitee | gitcode（默认 all）
   --assets <a,b>    手动指定附件（相对仓库根），跳过自动推断
+  --name <text>     发行版标题（默认「<显示名> v<应用版本>」；插件单发时用它写插件版本）
+  --body <text>     发行版说明（默认取 manifest changelog 当前应用版本段）
   --repo-root <p>   仓库根（默认由脚本所在位置推算）
   --dry-run         只打印计划，不调用任何 API
   --strict          任一平台缺令牌即失败（默认缺令牌只跳过该平台）
@@ -717,9 +723,11 @@ async function main() {
   log(`📦 附件合计 ${(totalBytes / 1048576).toFixed(1)}MB（GitHub 上限 2GiB/件，Gitee 上限 100MB/件）`);
 
   // 4) 发行版标题与说明
+  // 插件单发（tag 是插件版本）时用 --name / --body 覆盖，避免标题写成应用版本、
+  // 说明只剩应用更新日志 —— 发行版页面与附件必须对得上。
   const changelog = extractChangelogForVersion(mf.changelog, appVersion);
-  const releaseName = `${displayName} v${appVersion}`;
-  const releaseBody = changelog || `版本 ${appVersion}`;
+  const releaseName = args.name || `${displayName} v${appVersion}`;
+  const releaseBody = args.body || changelog || `版本 ${appVersion}`;
   log(`📝 发行版标题：${releaseName}`);
   log(`📄 发行版说明（取本版本段）：${releaseBody.slice(0, 120)}${releaseBody.length > 120 ? "…" : ""}`);
 

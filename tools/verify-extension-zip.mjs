@@ -76,8 +76,10 @@ console.log(`源 manifest.base.json 版本：${baseVersion}\n`);
 const REQUIRED = [
   "manifest.json", "background.js", "content-script.js",
   "lib/crypto.js", "lib/nas-client.js", "lib/sync-engine.js", "lib/vault-store.js",
+  "lib/update-check.js",
   "popup/index.html", "popup/popup.js", "popup/popup.css",
   "options/index.html", "options/options.js", "options/options.css",
+  "update/index.html", "update/update.js", "update/update.css",
 ];
 
 for (const t of TARGETS) {
@@ -125,6 +127,9 @@ for (const t of TARGETS) {
   const nasClient = read("lib/nas-client.js");
   const browserApi = read("lib/browser-api.js");
   const optionsHtml = read("options/index.html");
+  const updateCheckJs = read("lib/update-check.js");
+  const updateHtml = read("update/index.html");
+  const updateJs = read("update/update.js");
 
   const checks = [
     ["popup.js 含模板套用入口", /e-apply-tpl/.test(popupJs)],
@@ -141,6 +146,14 @@ for (const t of TARGETS) {
     ["browser-api.js 含 privacy API 抹平", /passwordSavingEnabled/.test(browserApi)],
     ["options 页含接管开关", /p-takeover/.test(optionsHtml)],
     ["manifest 含 privacy 权限", Array.isArray(manifest.permissions) && manifest.permissions.includes("privacy")],
+    // 1.3.8：扩展图标右键「检查更新」
+    ["background.js 含检查更新菜单项", /kwinkvault-update-check/.test(bgJs)],
+    ["background.js 注册了菜单点击处理", /onClicked\.addListener/.test(bgJs)],
+    ["update-check.js 含版本比较", /compareVersion/.test(updateCheckJs)],
+    ["update-check.js 走 Gitee 发行版接口", /releases\/latest/.test(updateCheckJs)],
+    ["update 结果页含三态结构", /id="state"/.test(updateHtml) && /id="open"/.test(updateHtml) && /id="copy"/.test(updateHtml)],
+    ["update 页含复制地址与降级文案", /复制地址/.test(updateJs) && /暂时无法检查更新/.test(updateJs)],
+    ["manifest 含 contextMenus 权限", Array.isArray(manifest.permissions) && manifest.permissions.includes("contextMenus")],
   ];
   for (const [name, pass] of checks) {
     if (pass) ok(name);

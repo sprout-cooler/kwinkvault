@@ -63,12 +63,16 @@ const COPY_SRC = [
   ["lib/nas-client.js", "lib/nas-client.js"],
   ["lib/vault-store.js", "lib/vault-store.js"],
   ["lib/sync-engine.js", "lib/sync-engine.js"],
+  ["lib/update-check.js", "lib/update-check.js"],
   ["popup/index.html", "popup/index.html"],
   ["popup/popup.js", "popup/popup.js"],
   ["popup/popup.css", "popup/popup.css"],
   ["options/index.html", "options/index.html"],
   ["options/options.js", "options/options.js"],
   ["options/options.css", "options/options.css"],
+  ["update/index.html", "update/index.html"],
+  ["update/update.js", "update/update.js"],
+  ["update/update.css", "update/update.css"],
 ];
 
 function copy(src, dest) {

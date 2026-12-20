@@ -4,7 +4,7 @@
 
 **端到端加密的密码管理器 —— 主密码永不离开你的设备**
 
-`NAS 应用 v1.2.13` · `浏览器插件 v1.3.7` · `Docker 镜像 kwink/kwinkvault:1.2.13` · `零第三方依赖`
+`NAS 应用 v1.2.13` · `浏览器插件 v1.3.8` · `Docker 镜像 kwink/kwinkvault:1.2.13` · `零第三方依赖`
 
 一个服务端 + 一个浏览器插件，覆盖建库、自动填充、登录捕获与多端增量同步。  
 服务端只保存密文：没有标题、没有用户名、没有网址，解不开任何一条记录。
@@ -48,6 +48,7 @@
 
 | 版本 | 日期 | 变更要点 |
 |---|---|---|
+| 1.3.8 | 2026-12-20 | 扩展图标右键新增「检查更新」：在工具栏图标上右键 →「检查更新」，插件读取 Gitee 仓库的发行版信息，在扩展内小窗口给出**当前版本 / 最新版本 / 是否已是最新**，并提供「打开发行版页面」与「复制地址」两个动作。**最新版本取自发行版附件名而非 tag**（实测 Gitee `releases/latest` 的 `tag_name` 是应用版本 `v1.2.13`，插件包是它的附件 `kwinkvault-chrome-1.3.7_20261218.zip`；直接比 tag 会把应用版本当成插件新版），版本比较沿用服务端 `lib/update-check.js` 的同一套规则。网络失败 / 非 2xx / 非 JSON / 超时 / 最新发行版没有插件包，一律降级为「暂时无法检查更新，可直接去仓库查看」，仍可点、可复制，不卡住也不静默。新增 `contextMenus` 权限（右键菜单前置条件，不产生安装警告）；不新增任何 host 权限 —— 实测插件 SW 直接请求 Gitee 接口无需 host 权限即可成功。页面右键菜单不新增条目。配套 NAS 应用端无改动（本次插件单发） |
 | 1.3.7 | 2026-12-18 | 插件端健壮性与安全收口：① 页内面板（选择凭据 / 保存提示 / 解锁框）一律改为 closed Shadow DOM —— 原来只有解锁框是 closed，填充与搜索结果面板是 open，页面脚本可直接读 shadowRoot 枚举其它站点的标题与用户名，还能改写搜索框触发全库搜索后批量读取；② 同步改为串行执行：状态是整包「读-改-写」，alarm 与手动同步并发时会互相覆盖，可能丢掉刚入队、尚未提交的改动；③ 提交队列在「服务端返回成功但一个操作都没确认」时不再每 1 秒无限重试，连续 5 轮无进展即暂缓并记录错误；④ 弹窗动态码倒计时修正：先点一条再点另一条时，旧的复位定时器会把新倒计时清掉（表现为秒数卡住）；⑤ 后台消息增加来源校验，设备令牌不再下发给注入在每个 http(s) 页面上的 content script；⑥ 修好「不记住保险库密钥」模式：密钥只留本次会话内存（原实现解锁后仍判为已锁定，输完主密码又被弹回锁定页），并且浏览器重启/扩展升级时若该模式已无密钥，就按锁定处理清掉本地明文，不再长期滞留磁盘（设置页「记录数」此时显示 0，与手动锁定一致）；⑦ 列表读取失败不再显示成「保险库还是空的」，改为明确的「读取失败：原因」 |
 | 1.3.5 | 2026-12-09 | 编辑器内可直接新建模板与分类（与 Web 端一致，定义加密后随保险库同步）；新增「接管浏览器密码管理器」—— 默认接管，用 `privacy.services.passwordSavingEnabled` 关掉浏览器自带的「保存密码？」提示（Chrome 38+ / Edge 79+ / Firefox 56+ 支持，Safari 不支持）；分发 zip 的唯一落点改为 `releases/`，`extension/dist/` 只留解包目录形态 |
 | 1.3.4 | 2026-12-08 | 支持套用字段模板与选择分类（配套服务端 1.2.7）；修复新建记录页表单布局异常 |
@@ -58,7 +59,7 @@
 
 > 插件各版本归档在 `releases/kwinkvault-{chrome,edge,firefox}-<版本>_<日期>.zip`；完整发版清单见 `releases/build-log.json` 与 Git tag。
 
-> 完整发版清单见 `releases/build-log.json` 与 Git tag；浏览器插件版本独立演进（当前 1.3.7）。
+> 完整发版清单见 `releases/build-log.json` 与 Git tag；浏览器插件版本独立演进（当前 1.3.8）。
 
 ---
 
@@ -484,13 +485,18 @@ server {
 
 ### 5.1 安装
 
-三端 zip 的唯一落点是 `releases/`（版本 `1.3.7` 归档：`kwinkvault-{chrome,edge,firefox}-1.3.7_20261218.zip`）；也可自行 `cd extension && node build.js` 构建 —— 产物同样直接归档到 `releases/`，`extension/dist/` 下只留解包目录形态（本地「加载已解压」调试用）。
+三端 zip 的唯一落点是 `releases/`（版本 `1.3.8` 归档：`kwinkvault-{chrome,edge,firefox}-1.3.8_20261220.zip`）；也可自行 `cd extension && node build.js` 构建 —— 产物同样直接归档到 `releases/`，`extension/dist/` 下只留解包目录形态（本地「加载已解压」调试用）。
 
 | 浏览器     | 本地加载                                                            | 商店包（`releases/` 归档）                     |
 | ------- | --------------------------------------------------------------- | --------------------------------------- |
-| Chrome  | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.7_20261218.zip`  |
-| Edge    | `edge://extensions` → 开发人员模式 → 加载解压缩                            | `kwinkvault-edge-1.3.7_20261218.zip`    |
-| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入                  | `kwinkvault-firefox-1.3.7_20261218.zip` |
+| Chrome  | `chrome://extensions` → 开发者模式 → 加载已解压的 `extension/dist/chrome/` | `kwinkvault-chrome-1.3.8_20261220.zip`  |
+| Edge    | `edge://extensions` → 开发人员模式 → 加载解压缩                            | `kwinkvault-edge-1.3.8_20261220.zip`    |
+| Firefox | `about:debugging#/runtime/this-firefox` → 临时载入                  | `kwinkvault-firefox-1.3.8_20261220.zip` |
+
+> 装好后可以在**工具栏图标上右键 →「检查更新」**：插件读 Gitee 发行版信息，在扩展内小窗口显示
+> 当前版本 / 最新版本 / 是否已是最新，并给「打开发行版页面」「复制地址」两个动作；
+> 网络不通时同样有降级提示与可复制的地址，不会没反应。最新版本取自发行版**附件名**而不是 tag
+> （tag 是 NAS 应用版本），所以看到的一定是插件自己的版本号。
 
 ### 5.2 一键配对（推荐）
 
@@ -817,7 +823,7 @@ node tools/build-fpk.js
 ### 10.4 版本与产物规则
 
 - 每次 `node tools/build-fpk.js` 自动递增 `manifest.version`（默认 patch），同步更新 `lib/api.js` 的 `APP_VERSION`；版本号与 Git tag 强绑定，已存在的 tag 直接拒绝复用
-- **NAS 应用版本（当前 1.2.13）与插件版本（当前 1.3.7）独立演进**，允许不同
+- **NAS 应用版本（当前 1.2.13）与插件版本（当前 1.3.8）独立演进**，允许不同
 - 所有 `.fpk` / 插件 zip 只落 `releases/`，命名 `<appname>_<version>_<platform>_<日期>.fpk`，**只新增不覆盖**
 - 插件 zip 由 `extension/build.js` 自动归档，命名 `kwinkvault-<target>_<version>_<日期>.zip`；同一天重复构建时按**载荷内容哈希**判重，内容一致则复用既有包，不产生 `_1` / `_2` 重复品（zip 内嵌构建时间戳，字节级 md5 每次都变，不可用于判重）
 - `node tools/verify-extension-zip.mjs` 校验三端 zip：结构、manifest 版本、关键文件、新功能标记，并与 `releases/` 归档做逐字节载荷比对

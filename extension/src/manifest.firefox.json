@@ -6,6 +6,7 @@
       "lib/nas-client.js",
       "lib/vault-store.js",
       "lib/sync-engine.js",
+      "lib/update-check.js",
       "background.js"
     ],
     "type": "classic"

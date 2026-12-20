@@ -1,0 +1,27 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <link rel="stylesheet" href="update.css" />
+</head>
+<body>
+  <header>
+    <span class="brand"><img src="../icons/icon-16.png" alt="" /><b>KwinkVault</b></span>
+    <span class="ver-tag" id="cur">—</span>
+  </header>
+
+  <main>
+    <div class="row"><span class="k">当前版本</span><span class="v" id="cur2">—</span></div>
+    <div class="row"><span class="k">最新版本</span><span class="v" id="latest">—</span></div>
+    <div class="state" id="state">正在读取检查结果…</div>
+    <div class="acts">
+      <button class="btn" id="open" type="button">打开发行版页面</button>
+      <button class="ghost" id="copy" type="button">复制地址</button>
+    </div>
+    <div class="url" id="url"></div>
+    <div class="tip" id="tip"></div>
+  </main>
+
+  <script src="update.js"></script>
+</body>
+</html>

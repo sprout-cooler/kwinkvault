@@ -11,7 +11,7 @@
 
 // Firefox 以 background.scripts 数组加载，库已在全局；Chrome SW 需要手动引入
 if (typeof self.ExtApi === "undefined" && typeof importScripts === "function") {
-  importScripts("lib/browser-api.js", "lib/crypto.js", "lib/nas-client.js", "lib/vault-store.js", "lib/sync-engine.js");
+  importScripts("lib/browser-api.js", "lib/crypto.js", "lib/nas-client.js", "lib/vault-store.js", "lib/sync-engine.js", "lib/update-check.js");
 }
 
 const ALARM_SYNC = "kwinkvault-sync-pull";
@@ -259,6 +259,7 @@ ExtApi.runtime.onInstalled.addListener(async (details) => {
   await setupAlarm(s.config.syncIntervalMinutes);
   // 装上即接管浏览器密码管理器（默认开启，可在设置页关掉）
   await syncTakeoverState();
+  setupUpdateMenu();
   if (details.reason === "install") ExtApi.runtime.openOptionsPage();
 });
 
@@ -268,7 +269,52 @@ ExtApi.runtime.onStartup.addListener(async () => {
   await enforceRememberKeyPolicy(s); // 「不记住密钥」模式：重启后不留明文在磁盘上
   await setupAlarm(s.config.syncIntervalMinutes);
   await syncTakeoverState();
+  setupUpdateMenu();
 });
+
+/* ---------- 扩展图标右键「检查更新」 ---------- */
+/*
+ * 入口只放在扩展图标（contexts: ["action"]）上，不往页面右键菜单里塞条目。
+ * 先 remove 再 create：扩展更新时 onInstalled 会重跑，同名 id 重复创建浏览器会直接报错。
+ * 注意两种形态：Chromium 的 remove 走回调（不存在的 id 只置 lastError），
+ * Firefox 的 remove 返回 Promise 且忽略回调 —— 两条都要接，否则 Firefox 上菜单建不出来。
+ */
+const UPDATE_MENU_ID = "kwinkvault-update-check";
+
+function setupUpdateMenu() {
+  const menus = ExtApi.raw.contextMenus;
+  if (!menus || !menus.create) return;
+  let done = false;
+  const create = () => {
+    if (done) return;
+    done = true;
+    try {
+      menus.create({ id: UPDATE_MENU_ID, title: "检查更新", contexts: ["action"] });
+    } catch (e) {
+      /* 已存在（或浏览器不支持该上下文）时忽略，不影响其他功能 */
+    }
+  };
+  try {
+    const ret = menus.remove(UPDATE_MENU_ID, () => {
+      void ExtApi.raw.runtime.lastError; // remove 不存在的 id 会置 lastError，读掉它
+      create();
+    });
+    if (ret && typeof ret.then === "function") ret.then(create, create);
+  } catch (e) {
+    create();
+  }
+}
+
+try {
+  const menus = ExtApi.raw.contextMenus;
+  menus?.onClicked.addListener((info) => {
+    if (!info || info.menuItemId !== UPDATE_MENU_ID) return;
+    // 检查本身不阻塞菜单回调；失败已在 lib/update-check.js 里折叠成降级页面
+    self.VaultUpdate.runUpdateCheck().catch(() => {});
+  });
+} catch (e) {
+  /* 背景上下文拿不到 contextMenus 时静默：其余同步/填充功能不受影响 */
+}
 
 ExtApi.alarms.onAlarm.addListener(async (alarm) => {
   if (alarm.name !== ALARM_SYNC) return;
