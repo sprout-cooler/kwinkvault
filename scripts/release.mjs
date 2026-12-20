@@ -8,6 +8,7 @@
  *   3. 提交变更（可选，默认提交 releases/ 与本次改动）
  *   4. 打注解 tag 并推送到所有远端
  *   5. 调用 publish-release.mjs 把产物发到 GitHub / Gitee / GitCode 三平台「发行版」
+ *   6. 推 Docker Hub 镜像（铁律 0-K；双架构 amd64+arm64，失败即中断，--no-image 可跳过）
  *
  * 用法：
  *   node scripts/release.mjs                 # 完整流程（提交 + 推 tag + 发三平台）
@@ -35,13 +36,15 @@ import {
 } from "./release-tokens.mjs";
 
 const SCRIPT_DIR = path.dirname(fileURLToPath(import.meta.url));
+// 铁律 0-K：镜像发布脚本（相对仓库根，默认双架构）
+const IMAGE_SCRIPT = "tools/publish-image.sh";
 
 // ── 参数 ──────────────────────────────────────────────────────
 
 function parseArgs(argv) {
   const a = {
     tag: null, dryRun: false, noCommit: false, noPush: false, noPublish: false,
-    noPrune: false,
+    noPrune: false, noImage: false,
     platform: "all", yes: false, setToken: null, tokenValue: null,
     showTokens: false, help: false, message: null,
   };
@@ -68,6 +71,7 @@ function parseArgs(argv) {
       case "--no-push": a.noPush = true; break;
       case "--no-publish": a.noPublish = true; break;
       case "--no-prune": a.noPrune = true; break;
+      case "--no-image": a.noImage = true; break;
       case "--yes": case "-y": a.yes = true; break;
       case "--show-tokens": a.showTokens = true; break;
       case "--help": case "-h": a.help = true; break;
@@ -88,6 +92,7 @@ release.mjs —— 本地一键发三平台发行版
   --no-push          不推 tag 到远端
   --no-publish       只提交与推 tag，不发发行版
   --no-prune         发布后不清理 releases/ 旧版本包（默认会清理）
+  --no-image         不推 Docker Hub 镜像（默认发版后同步 amd64+arm64）
   --yes / -y         跳过交互确认
   --set-token <平台> <令牌>   把令牌写入用户级令牌文件
   --show-tokens      查看各平台令牌是否就绪（不显示内容）
@@ -139,6 +144,26 @@ function parseManifest(file) {
     out[line.slice(0, i).trim()] = line.slice(i + 1).trim();
   }
   return out;
+}
+
+/**
+ * 找可用的 bash 解释器。
+ * Windows 上 PATH 里的 `bash` 往往是 system32 的 WSL 壳（本机实测直接报
+ * "execvpe(/bin/bash) failed"），不是 Git Bash。所以优先按 git 的 exec-path
+ * 反推 <git-root>/bin/bash.exe；找不到才回退到 PATH 上的 bash。
+ */
+function findBash() {
+  const cand = process.env.BASH_EXE;
+  if (cand && fs.existsSync(cand)) return cand;
+  try {
+    const gp = execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim();
+    const gitRoot = path.resolve(gp, "..", "..", "..");
+    for (const rel of ["bin/bash.exe", "usr/bin/bash.exe", "bin/bash"]) {
+      const p = path.join(gitRoot, rel);
+      if (fs.existsSync(p)) return p;
+    }
+  } catch { /* 回退到 PATH */ }
+  return "bash";
 }
 
 /** 找应用 manifest */
@@ -278,7 +303,8 @@ function main() {
     log(`   接下来会：${args.noCommit ? "跳过提交" : "提交变更"} → ` +
         `${args.noPush ? "跳过推 tag" : "打 tag 并推所有远端"} → ` +
         `${args.noPublish ? "跳过发发行版" : "发三平台发行版"}` +
-        `${args.noPrune ? " → 跳过清理旧包" : " → 发布后清理 releases/ 旧版本包"}`);
+        `${args.noPrune ? " → 跳过清理旧包" : " → 发布后清理 releases/ 旧版本包"}` +
+        `${args.noImage ? " → 跳过 Docker Hub 镜像" : " → 推 Docker Hub 镜像（amd64+arm64）"}`);
     if (noToken) log("   ⚠️ 令牌未配置，发发行版那一步会失败");
     return 0;
   }
@@ -464,6 +490,34 @@ function main() {
     }
   } else {
     log(`\n━━ 发布发行版 ━━ 跳过（--no-publish）`);
+  }
+
+  // 10) 同步 Docker Hub 镜像（铁律 0-K）
+  //     镜像和发行版一样是交付物。脚本默认双架构构建 + 推 <版本> 与 latest，
+  //     内置回读校验；这里只看退出码——非零即中断，绝不把「没推/单架构」当成功。
+  if (args.noImage) {
+    log(`\n━━ 发布 Docker Hub 镜像 ━━ 跳过（--no-image）`);
+  } else if (!fs.existsSync(path.join(root, IMAGE_SCRIPT))) {
+    // 不静默：明确告警。产镜像的项目必须补齐该脚本（铁律 0-K）。
+    warn(`未找到镜像发布脚本 ${IMAGE_SCRIPT} —— 本次跳过镜像推送`);
+  } else {
+    log(`\n━━ 发布 Docker Hub 镜像 ━━`);
+    const bash = findBash();
+    log(`   脚本：${IMAGE_SCRIPT}  版本：${version}（取自 manifest）`);
+    const ir = spawnSync(bash, [IMAGE_SCRIPT, "--tag", version], {
+      cwd: root, encoding: "utf8", shell: false,
+    });
+    const iout = (ir.stdout || "") + (ir.stderr || "");
+    if (iout.trim()) process.stdout.write(iout);
+    if (ir.error) {
+      err(`镜像发布无法启动：${ir.error.message}`);
+      return 1;
+    }
+    if (ir.status !== 0) {
+      err(`镜像发布失败（退出码 ${ir.status}）—— 本次发版不算完成：发行版已建，但镜像未同步（铁律 0-K）`);
+      return 1;
+    }
+    log("   ✓ 镜像已发布并回读校验通过");
   }
 
   return 0;

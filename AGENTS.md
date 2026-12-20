@@ -382,17 +382,22 @@ git 能用的个人访问令牌在 API 层会 401，两者不是同一种凭证�
 | 项 | 值 |
 |---|---|
 | 镜像 | `kwink/kwinkvault`（独立部署 compose 用 `kwink/kwinkvault:<版本>`） |
-| 架构 | `linux/amd64` + `linux/arm64`（2026-12-20 起双架构发布；`tools/publish-image.sh` 仍只 `docker build` 单架构，属于待改造项） |
+| 架构 | `linux/amd64` + `linux/arm64`；`tools/publish-image.sh` **默认双架构**（2026-12-20 脚本改造） |
 | 版本来源 | `kwinkvault/manifest` 的 `version` |
-| 发布入口 | `bash tools/publish-image.sh`（推 `:<版本>` 与 `:latest`，随后打印 RepoDigest） |
-| 校验 | `docker manifest inspect kwink/kwinkvault:<版本>` + `docker pull` 比对 digest |
+| 发布入口 | `bash tools/publish-image.sh`（默认双架构构建 + 推 `<版本>` 与 `latest`） |
+| 校验 | 脚本内置：`docker manifest inspect` 断言两架构齐全 + 版本/latest 的 index digest 必须相同 |
 
 - 令牌：脚本只复用本机 `docker login` 的凭据助手，**不接触口令**；不得把令牌写进仓库或日志。
 - **2026-12-20 已补推 1.2.13 双架构**：`1.2.13` 与 `latest` 同一 index digest
   `sha256:0d63ef8d…`，平台 `linux/amd64` + `linux/arm64`（匿名回读核对）。
   分架构 tag `1.2.13-amd64` / `1.2.13-arm64` 保留作为来源凭证。
-- ⚠️ **脚本重跑会把 latest 降级**：`tools/publish-image.sh` 仍是 `docker build` 单架构，
-  下次发版前必须先按上级 0-K 的「分架构构建 + CLI 推送 + imagetools create」流程改造。
+- **脚本已改造为双架构（2026-12-20）**：`tools/publish-image.sh` 现在是
+  「分架构 `--load` 构建（amd64 / arm64，带 `--network host`）→ CLI 分别 push `:<版本>-<arch>`
+  → `buildx imagetools create` 同时产出 `<版本>` 与 `latest`」。
+  - 默认双架构 + 推送；`--single-arch [amd64|arm64]` 是显式单架构快速出口（会让 `latest` 降级）。
+  - `--dry-run` 只打印命令；`--no-push` 只构建。已发布版本默认禁止覆盖（`--allow-overwrite` 才放行）。
+  - 任一架构失败立即非零退出，不进合成步骤，`latest` 不会被指向残缺镜像。
+- `scripts/release.mjs` 第 6 步已接入该脚本（`--no-image` 可跳过）；镜像失败则整次发版返回非零。
 
 ---
 

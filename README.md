@@ -28,7 +28,7 @@
 
 | 版本 | 日期 | 变更要点 | 配套插件 |
 |---|---|---|---|
-| 未发布（镜像） | 2026-12-20 | 官方 Docker 镜像补推为**双架构**：`kwink/kwinkvault:1.2.13` 与 `latest` 重新发布为 `linux/amd64` + `linux/arm64` 多架构 index（两者同一 digest），ARM 主机不再需要源码构建；服务端代码与 fpk 无改动 | — |
+| 未发布（工具链） | 2026-12-20 | `tools/publish-image.sh` **改为默认双架构**：分架构 `--load` 构建（`linux/amd64` + `linux/arm64`，带 `--network host`）→ 分别推 `:<版本>-<arch>` → `buildx imagetools create` 合成 `<版本>` 与 `latest`（同一 index digest）→ `docker manifest inspect` 回读断言。新增 `--dry-run` / `--no-push` / `--single-arch` / `--allow-overwrite`；已发布版本默认拒绝覆盖；任一架构失败立即非零退出，`latest` 不会被降级成残缺镜像。`scripts/release.mjs` 发版链路已接入（`--no-image` 跳过） | — |
 | 1.2.13 | 2026-12-18 | 仅版本号递增（NAS 端代码与 1.2.12 一致，无功能改动）：本版把**浏览器插件 1.3.7** 与 fpk 一起发到三平台发行版 —— 上一版 v1.2.12 附件里的插件包仍是 1.3.5（那次只改了应用侧检查更新），插件侧的 7 项修复集中在本版配套包里，详见下方「浏览器插件」表 1.3.7 行 | 1.3.7 |
 | 1.2.12 | 2026-12-18 | 检查更新与共享胶囊的健壮性收口（不改版式、不改接口契约）：① 后端在更新源**响应体中途断连**时立即降级提示 —— 原来只监听了 `req` 的 error，`res` 的错误没人接，Promise 永不 settle（实测 3.5s 仍未返回，前端只能空转到自己 12s 超时）；② 响应体加 512 KiB 上限（实测现网发行版接口响应 2820 字节），异常大响应不再无上限缓冲；③ 版本号比较修正：`normalize()` 改为先 trim 再去 `v` 前缀（原来反着来，带空白的 tag 会被当成 0.x，且 `latest` 回给前端会变成 `vv1.2.3`）；④ 共享脚本：点 × 或点遮罩关闭弹窗后不再残留 document 级键盘监听，版本徽章请求加 `cache: 'no-store'` 不再显示升级前的旧版本号；⑤ 单测 7 → 13 条（补响应中断、超上限、非 JSON、版本比较边界）。 | — |
 | 1.2.11 | 2026-12-13 | 为 /api/update-check 补 404 / 超时 / 无版本号三条负向单测，断言"降级返回而不是抛错" |
@@ -823,7 +823,7 @@ node tools/build-fpk.js
 - `node tools/verify-extension-zip.mjs` 校验三端 zip：结构、manifest 版本、关键文件、新功能标记，并与 `releases/` 归档做逐字节载荷比对
 - 每次构建追加一条 `releases/build-log.json`；版本化产物与构建记录须提交 Git 留档
 - 常用参数：`--bump minor` / `--set-version X.Y.Z` / `--tag` / `--check` / `--no-bump`
-- Docker 镜像用 `bash tools/publish-image.sh` 发布：版本同样从 `manifest.version` 读取，同时打 `:版本` 与 `:latest`，避免镜像 tag 与 fpk 版本漂移；脚本不接触口令，前置条件是本机已 `docker login`
+- Docker 镜像用 `bash tools/publish-image.sh` 发布：版本同样从 `manifest.version` 读取，**默认双架构**（`linux/amd64` + `linux/arm64`）——分架构 `--load` 构建 → 分别推 `:<版本>-<arch>` → `buildx imagetools create` 同时产出 `:<版本>` 与 `:latest`（同一 index digest），并 `docker manifest inspect` 回读断言两架构齐全；任一架构失败立即非零退出，`latest` 不会被指向残缺镜像。`--dry-run` 只打印命令、`--no-push` 只构建、`--single-arch` 是应急单架构出口。脚本不接触口令，前置条件是本机已 `docker login` 且 `PUSH_PROXY` 指向可用代理；`node scripts/release.mjs` 发版时会自动调用（`--no-image` 跳过）
 
 ### 10.5 本次验证记录（本地实测，非真机）
 
