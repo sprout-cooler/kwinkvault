@@ -4,7 +4,7 @@
 
 **端到端加密的密码管理器 —— 主密码永不离开你的设备**
 
-`NAS 应用 v1.2.13` · `浏览器插件 v1.3.7` · `Docker 镜像 kwink/kwinkvault:1.2.8` · `零第三方依赖`
+`NAS 应用 v1.2.13` · `浏览器插件 v1.3.7` · `Docker 镜像 kwink/kwinkvault:1.2.13` · `零第三方依赖`
 
 一个服务端 + 一个浏览器插件，覆盖建库、自动填充、登录捕获与多端增量同步。  
 服务端只保存密文：没有标题、没有用户名、没有网址，解不开任何一条记录。
@@ -28,6 +28,7 @@
 
 | 版本 | 日期 | 变更要点 | 配套插件 |
 |---|---|---|---|
+| 未发布（镜像） | 2026-12-20 | 官方 Docker 镜像补推为**双架构**：`kwink/kwinkvault:1.2.13` 与 `latest` 重新发布为 `linux/amd64` + `linux/arm64` 多架构 index（两者同一 digest），ARM 主机不再需要源码构建；服务端代码与 fpk 无改动 | — |
 | 1.2.13 | 2026-12-18 | 仅版本号递增（NAS 端代码与 1.2.12 一致，无功能改动）：本版把**浏览器插件 1.3.7** 与 fpk 一起发到三平台发行版 —— 上一版 v1.2.12 附件里的插件包仍是 1.3.5（那次只改了应用侧检查更新），插件侧的 7 项修复集中在本版配套包里，详见下方「浏览器插件」表 1.3.7 行 | 1.3.7 |
 | 1.2.12 | 2026-12-18 | 检查更新与共享胶囊的健壮性收口（不改版式、不改接口契约）：① 后端在更新源**响应体中途断连**时立即降级提示 —— 原来只监听了 `req` 的 error，`res` 的错误没人接，Promise 永不 settle（实测 3.5s 仍未返回，前端只能空转到自己 12s 超时）；② 响应体加 512 KiB 上限（实测现网发行版接口响应 2820 字节），异常大响应不再无上限缓冲；③ 版本号比较修正：`normalize()` 改为先 trim 再去 `v` 前缀（原来反着来，带空白的 tag 会被当成 0.x，且 `latest` 回给前端会变成 `vv1.2.3`）；④ 共享脚本：点 × 或点遮罩关闭弹窗后不再残留 document 级键盘监听，版本徽章请求加 `cache: 'no-store'` 不再显示升级前的旧版本号；⑤ 单测 7 → 13 条（补响应中断、超上限、非 JSON、版本比较边界）。 | — |
 | 1.2.11 | 2026-12-13 | 为 /api/update-check 补 404 / 超时 / 无版本号三条负向单测，断言"降级返回而不是抛错" |
@@ -155,12 +156,12 @@ node scripts/release.mjs --show-tokens                        # 查看状态（�
 
 |          | Docker 独立部署                                                                    | fnOS 应用（fpk）                                 |
 | -------- | ------------------------------------------------------------------------------ | -------------------------------------------- |
-| 适用环境     | x86_64 主机、NAS、云主机、本地电脑（官方镜像为 `linux/amd64`；ARM 主机从源码构建）                        | 飞牛 fnOS（应用中心）                                |
+| 适用环境     | x86_64 主机、NAS、云主机、本地电脑（官方镜像同时提供 `linux/amd64` 与 `linux/arm64`）                        | 飞牛 fnOS（应用中心）                                |
 | Web 管理界面 | 容器内 `8080`（官方镜像 Compose 宿主 `18080`），管理口令登录                                     | fnOS 桌面图标，复用 NAS 登录态                         |
 | 插件连接     | 容器 `39231` 端口，Bearer 设备令牌                                                      | 同一端口，Bearer 设备令牌                             |
 | 身份来源     | `VAULT_ADMIN_PASSWORD` 管理口令 → HttpOnly 会话                                      | 统一网关注入的 `X-Trim-Userid`（按 NAS 用户隔离）          |
 | 数据落点     | 卷 `/data`（纯密文）                                                                 | `/var/apps/kwinkvault/var/data`（升级保留）        |
-| 交付物      | Docker Hub 镜像 `kwink/kwinkvault:1.2.8`，或源码 `Dockerfile` + `docker-compose.yml` | `releases/kwinkvault_1.2.13_all_20261218.fpk` |
+| 交付物      | Docker Hub 镜像 `kwink/kwinkvault:1.2.13`，或源码 `Dockerfile` + `docker-compose.yml` | `releases/kwinkvault_1.2.13_all_20261218.fpk` |
 
 > [!CAUTION]  
 > **两种形态只能选其一，不能同时部署、不能互为备份、不能混用。**  
@@ -227,7 +228,7 @@ docker run -d --name kwinkvault --restart unless-stopped \
   -p 8080:8080 -p 39231:39231 \
   -e VAULT_ADMIN_PASSWORD='换成一串强口令' \
   -v kwinkvault-data:/data \
-  kwink/kwinkvault:1.2.8
+  kwink/kwinkvault:1.2.13
 # 浏览器打开 http://<主机IP>:8080 → 输入管理口令 → 创建保险库 → 保存恢复码
 ```
 
@@ -270,16 +271,16 @@ docker compose -f docker-compose.hub.yml up -d
 
 **方式 A · 官方预构建镜像（推荐）**
 
-镜像 `kwink/kwinkvault:1.2.8`（同时发布 `latest`），`linux/amd64`，压缩后约 59 MB，  
+镜像 `kwink/kwinkvault:1.2.13`（同时发布 `latest`），`linux/amd64` + `linux/arm64` 多架构（单架构压缩后约 60 MB），  
 基于 `node:22-alpine`，以非 root 用户 `node` 运行，内置健康检查。不需要源码，也不需要本地装 Node。  
-两个 tag 当前 digest 均为 `sha256:ac307a874026909735dd13dbc9eaacdba69716892144285c610ccfa0d2786b11`。
+两个 tag 当前 index digest 均为 `sha256:0d63ef8df7412fb080837fe73ced151079a7e89bf395161ae3656d6f8d7dfc2d`（含 `linux/amd64` 与 `linux/arm64` 两个子清单）。
 
 ```bash
 docker run -d --name kwinkvault --restart unless-stopped \
   -p 8080:8080 -p 39231:39231 \
   -e VAULT_ADMIN_PASSWORD='换成一串强口令' \
   -v kwinkvault-data:/data \
-  kwink/kwinkvault:1.2.8
+  kwink/kwinkvault:1.2.13
 ```
 
 或用随仓库提供的 Compose 文件（**自包含，不读 `.env`**，不本地构建）：
@@ -291,7 +292,7 @@ docker compose -f docker-compose.hub.yml ps
 # 浏览器打开 http://<主机IP>:18080
 ```
 
-`docker-compose.hub.yml` 里所有值都是直接写死的：`image: kwink/kwinkvault:1.2.8`、  
+`docker-compose.hub.yml` 里所有值都是直接写死的：`image: kwink/kwinkvault:1.2.13`、  
 端口 `18080:8080` 与 `39231:39231`、管理口令、会话时长、`./data:/data` 数据卷。  
 改端口 / 口令 / 版本一律直接编辑这个文件再重跑 `up -d`；源码构建版 `docker-compose.yml`  
 仍使用 `.env`，两个文件互不影响、共用同一份 `./data/`。
@@ -863,7 +864,7 @@ node tools/build-fpk.js
 - iframe 登录表单不识别（`all_frames: false`）、Shadow DOM 内的表单识别不到
 - 「一律不」拉黑的站点暂无管理入口，需清插件存储才能恢复
 - Safari 不在常规构建范围（需 Xcode 转换，见 `docs/safari.md`）
-- 官方 Docker Hub 镜像目前仅 `linux/amd64`；ARM 主机（树莓派、部分 ARM NAS）请用 [方式 B](#docker) 从源码构建，服务端代码本身无平台依赖
+- 官方 Docker Hub 镜像自 2026-12-20 起同时提供 `linux/amd64` 与 `linux/arm64`（`1.2.13` 与 `latest` 为同一多架构 index）；更早的版本（≤`1.2.8`）只有 `linux/amd64`，ARM 主机可用 [方式 B](#docker) 从源码构建，服务端代码本身无平台依赖
 - TOTP 只支持 SHA-1 / 6 位 / 30 秒
 - Web 端刷新后 15 分钟内免解锁（点「锁定」立即清除）
 
