@@ -388,6 +388,15 @@ git 能用的个人访问令牌在 API 层会 401，两者不是同一种凭证�
 | 校验 | 脚本内置：`docker manifest inspect` 断言两架构齐全 + 版本/latest 的 index digest 必须相同 |
 
 - 令牌：脚本只复用本机 `docker login` 的凭据助手，**不接触口令**；不得把令牌写进仓库或日志。
+- **builder 固定 `fn-push`（2026-12-21 定稿）**：本机只此一个 docker-container builder，同时构建
+  `linux/amd64` + `linux/arm64`；`tools/publish-image.sh` 的 `BUILDX_BUILDER` 默认值就是 `fn-push`。
+  **不要再按项目或架构新建 builder**。它的 `buildkitd.toml` 含 `[dns] nameservers`
+  （223.5.5.5 / 119.29.29.29 / 180.76.76.76）与 docker.io mirrors（docker.fnnas.com / docker.1ms.run），
+  **创建时固化 —— 改配置只能 `docker buildx rm fn-push` 后按新配置重建**。
+- **构建必须 `--network host`**：不加会因 buildkit 容器网络质量差导致 apt 类构建失败（实测 `exit 100`）。
+- **合成 index + 回读验证通过后删本地中间镜像** `:<版本>-amd64` / `:<版本>-arm64`
+  （曾把 Docker 数据盘顶到 89.83GB，清理后降到 17.30GB）；`--keep-intermediate` 可跳过；
+  **只删本机，远端分架构 tag 保留**；删前先判断镜像存在，不得因不存在而报错退出。
 - **2026-12-20 已补推 1.2.13 双架构**：`1.2.13` 与 `latest` 同一 index digest
   `sha256:0d63ef8d…`，平台 `linux/amd64` + `linux/arm64`（匿名回读核对）。
   分架构 tag `1.2.13-amd64` / `1.2.13-arm64` 保留作为来源凭证。

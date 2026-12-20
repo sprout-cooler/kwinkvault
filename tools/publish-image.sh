@@ -9,6 +9,7 @@
 #   bash tools/publish-image.sh --single-arch arm64
 #   bash tools/publish-image.sh --tag 1.2.14     # 覆盖版本（默认读 kwinkvault/manifest）
 #   bash tools/publish-image.sh --allow-overwrite # 允许覆盖已存在的远端 tag（默认禁止）
+#   bash tools/publish-image.sh --keep-intermediate # 保留本机 :<版本>-<arch> 中间镜像（默认验证通过后删）
 #
 # 版本号唯一来源是 kwinkvault/manifest 的 version=，与 fpk 版本强绑定，
 # 避免「镜像 tag 与 fpk 版本漂移」（项目群已踩过这个坑）。
@@ -23,6 +24,17 @@
 #   被拒（dial tcp 4.78.139.54:443 actively refused），CLI 侧走代理可通。
 #   故流程为「分架构 --load 构建 → CLI 分别 push → imagetools create 合成」，
 #   任一架构失败立即非零退出，绝不把 latest 指向残缺镜像。
+#
+# BUILDER NOTE（2026-12-21 定稿，项目群统一）
+#   · builder 固定 = fn-push（即 BUILDX_BUILDER 的默认值）。本机只保留这一个
+#     docker-container builder，它同时构建 linux/amd64 + linux/arm64（QEMU）；
+#     **不要再按项目或架构新建 builder**。
+#   · fn-push 的 buildkitd.toml 内含 [dns] nameservers 与 [registry.'docker.io'] mirrors；
+#     该配置在 `buildx create` 时**固化**，改配置只能 `buildx rm fn-push` 后按新配置重建。
+#   · 构建必须带 --network host（不加会因 buildkit 容器网络质量差导致 apt 失败 exit 100）。
+#   · 合成 index 且回读验证通过后，删除本机 :<版本>-amd64 / :<版本>-arm64 中间镜像
+#     （这两个曾把 Docker 数据盘顶到 89.83GB，压缩后降到 17.30GB）；远端分架构 tag 保留。
+#     --keep-intermediate 可跳过清理。
 
 set -euo pipefail
 
@@ -34,7 +46,7 @@ CONTEXT="${KV_CONTEXT:-.}"
 DOCKERFILE="${KV_DOCKERFILE:-Dockerfile}"
 BASE="${BASE_IMAGE:-node:22-alpine}"
 BUILD_NETWORK="${BUILD_NETWORK:-host}"
-BUILDX_BUILDER="${BUILDX_BUILDER:-}"
+BUILDX_BUILDER="${BUILDX_BUILDER:-fn-push}"
 PUSH_PROXY="${PUSH_PROXY:-${HTTPS_PROXY:-${HTTP_PROXY:-}}}"
 
 ARCHES="amd64 arm64"
@@ -43,6 +55,7 @@ TAG="${KV_TAG:-}"
 DO_PUSH=1
 DRY_RUN=0
 ALLOW_OVERWRITE=0
+KEEP_INTERMEDIATE=0
 
 while [ $# -gt 0 ]; do
   case "$1" in
@@ -55,6 +68,7 @@ while [ $# -gt 0 ]; do
     --tag) TAG="${2:-}"; shift ;;
     --image) IMAGE="${2:-}"; shift ;;
     --allow-overwrite) ALLOW_OVERWRITE=1 ;;
+    --keep-intermediate) KEEP_INTERMEDIATE=1 ;;
     --dry-run) DRY_RUN=1 ;;
     -h|--help) awk 'NR>1 && /^set -euo pipefail/ {exit} NR>1' "$0"; exit 0 ;;
     *) echo "unknown arg: $1" >&2; exit 1 ;;
@@ -193,6 +207,24 @@ else
   say "index digest latest: $DL"
   [ -n "$DV" ] && [ "$DV" = "$DL" ] || die "版本 tag 与 latest 的 digest 不一致（$DV / $DL）"
   for a in $ARCHES; do say "  linux/$a digest: $(arch_digest "$IMAGE:$TAG" "$a")"; done
+fi
+
+# ---- 7. 清理本地中间镜像（必须在合成 index 与回读验证之后；远端分架构 tag 不动） ----
+if [ "$KEEP_INTERMEDIATE" = "1" ]; then
+  step "保留本地中间镜像（--keep-intermediate）"
+  for a in $ARCHES; do say "保留：$IMAGE:$TAG-$a"; done
+else
+  step "清理本地中间镜像（只删本机 $IMAGE:$TAG-<arch>）"
+  for a in $ARCHES; do
+    REF="$IMAGE:$TAG-$a"
+    if [ "$DRY_RUN" = "1" ]; then
+      say "存在才删：docker rmi $REF"
+    elif docker image inspect "$REF" >/dev/null 2>&1; then
+      if docker rmi "$REF" >/dev/null 2>&1; then say "已删除本地：$REF"; else say "⚠️ 删除失败（不中断，稍后手工 docker rmi）：$REF"; fi
+    else
+      say "跳过（本机无此镜像）：$REF"
+    fi
+  done
 fi
 
 step "完成"
